@@ -37,13 +37,7 @@ Needs Android 7 (API 24) or iOS 15.
 
 ## Install
 
-Kinelark is not on Maven Central yet. Publish it to your local Maven repository:
-
-```bash
-./gradlew publishToMavenLocal
-```
-
-Then add `mavenLocal()` to the repositories of your app, and:
+Kinelark is on Maven Central:
 
 ```kotlin
 commonMain.dependencies {

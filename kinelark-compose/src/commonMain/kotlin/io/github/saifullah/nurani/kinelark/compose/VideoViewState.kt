@@ -54,6 +54,10 @@ public class VideoViewState(
 
     /** The orientation Android had before fullscreen. Kept here to survive recreation of the activity. */
     internal var orientationToRestore: Int? = null
+    internal var wasPortrait: Boolean = true
+
+    /** What is turning the screen back right now, if anything. Entering fullscreen again replaces it. */
+    internal var turnBack: Any? = null
 
     /** Moves the video into a floating window. Does nothing when it is not supported. */
     public fun enterPictureInPicture() {
@@ -67,11 +71,13 @@ public class VideoViewState(
 
     internal companion object {
         fun saver(orientation: FullscreenOrientation, autoPictureInPicture: Boolean): Saver<VideoViewState, Any> = Saver(
-            save = { listOf(it.isFullscreen, it.orientationToRestore) },
+            save = { listOf(it.isFullscreen, it.orientationToRestore, it.wasPortrait) },
             restore = { value ->
-                val (isFullscreen, orientationToRestore) = value as List<*>
-                VideoViewState(isFullscreen as Boolean, orientation, autoPictureInPicture)
-                    .also { it.orientationToRestore = orientationToRestore as Int? }
+                val (isFullscreen, orientationToRestore, wasPortrait) = value as List<*>
+                VideoViewState(isFullscreen as Boolean, orientation, autoPictureInPicture).also {
+                    it.orientationToRestore = orientationToRestore as Int?
+                    it.wasPortrait = wasPortrait as Boolean
+                }
             },
         )
     }

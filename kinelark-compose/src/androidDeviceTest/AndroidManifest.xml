@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <activity
+            android:name="io.github.saifullah.nurani.kinelark.compose.TurningActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden" />
+        <activity android:name="io.github.saifullah.nurani.kinelark.compose.RecreatedActivity" />
+    </application>
+</manifest>

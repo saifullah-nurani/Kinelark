@@ -1,8 +1,13 @@
 package io.github.saifullah.nurani.kinelark.compose.internal
 
 import android.app.Activity
+import android.content.Context
 import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.view.OrientationEventListener
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -12,6 +17,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCompositionContext
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.ComposeView
@@ -97,21 +103,84 @@ private fun HideSystemBars(activity: Activity) = DisposableEffect(activity) {
 private fun MatchOrientation(activity: Activity, player: KinelarkPlayer, state: VideoViewState) {
     val playerState by player.state.collectAsState()
     val isPortrait = playerState.videoSize?.run { height > width }
+    val turnBack = remember(activity, state) { TurnBack(activity, state) }
     LaunchedEffect(activity, isPortrait) {
         if (isPortrait == null) return@LaunchedEffect
-        if (state.orientationToRestore == null) state.orientationToRestore = activity.requestedOrientation
+        if (state.orientationToRestore == null) {
+            state.orientationToRestore = activity.requestedOrientation
+            state.wasPortrait = activity.isPortrait
+        }
         activity.requestedOrientation = if (isPortrait) {
             ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
         } else {
             ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         }
     }
-    DisposableEffect(activity) {
+    DisposableEffect(turnBack) {
+        state.turnBack = null
+        turnBack.held.enable()
         onDispose {
+            turnBack.held.disable()
             // The next activity continues in fullscreen and restores it later.
-            if (activity.isChangingConfigurations) return@onDispose
-            state.orientationToRestore?.let { activity.requestedOrientation = it }
-            state.orientationToRestore = null
+            if (!activity.isChangingConfigurations) turnBack.start()
         }
+    }
+}
+
+private val Activity.isPortrait: Boolean
+    get() = resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+
+/**
+ * Gives the activity its own orientation back.
+ *
+ * That alone does not turn the screen when the phone lies flat: Android then keeps the last
+ * orientation. So this first turns the screen, and lets go of it afterwards.
+ */
+private class TurnBack(private val activity: Activity, private val state: VideoViewState) : Runnable {
+    val held = HeldOrientation(activity)
+    private val handler = Handler(Looper.getMainLooper())
+    private var triesLeft = 0
+
+    fun start() {
+        if (state.orientationToRestore == null) return
+        state.turnBack = this
+        if (activity.isPortrait != state.wasPortrait && !held.matchesScreen(activity)) {
+            activity.requestedOrientation = if (state.wasPortrait) {
+                ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            } else {
+                ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+            }
+            triesLeft = 40
+        }
+        run()
+    }
+
+    override fun run() {
+        if (state.turnBack !== this) return
+        // Some windows never turn, for example in split screen. A destroyed activity is one that
+        // Android recreates because the screen has turned.
+        if (triesLeft-- > 0 && activity.isPortrait != state.wasPortrait && !activity.isDestroyed) {
+            handler.postDelayed(this, 50)
+            return
+        }
+        state.orientationToRestore?.let { activity.requestedOrientation = it }
+        state.orientationToRestore = null
+        state.turnBack = null
+    }
+}
+
+/** How the user holds the device. Unknown while it lies flat. */
+private class HeldOrientation(context: Context) : OrientationEventListener(context) {
+    private var degrees = ORIENTATION_UNKNOWN
+
+    override fun onOrientationChanged(orientation: Int) {
+        degrees = orientation
+    }
+
+    /** The screen is turned the way the device is held, or upside down. */
+    fun matchesScreen(activity: Activity): Boolean {
+        if (degrees == ORIENTATION_UNKNOWN) return false
+        val rotation = activity.window.decorView.display?.rotation ?: return false
+        return (degrees + 45) / 90 % 2 == rotation % 2
     }
 }

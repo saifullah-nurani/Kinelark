@@ -8,3 +8,16 @@ language = Objective-C
 - (UIInterfaceOrientationMask)supportedInterfaceOrientations;
 - (BOOL)prefersHomeIndicatorAutoHidden;
 @end
+
+// In Objective-C because Kotlin links classes strongly: an app using UIWindowSceneGeometryPreferencesIOS
+// would not start on iOS 15. Before iOS 16 the system turns the screen back by itself.
+static void kinelarkTurnScreen(UIWindowScene *scene, UIInterfaceOrientationMask orientation) {
+    Class preferences = NSClassFromString(@"UIWindowSceneGeometryPreferencesIOS");
+    if (preferences == nil) return;
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunguarded-availability"
+#pragma clang diagnostic ignored "-Wunguarded-availability-new"
+    [scene requestGeometryUpdateWithPreferences:[[preferences alloc] initWithInterfaceOrientations:orientation]
+                                   errorHandler:nil];
+#pragma clang diagnostic pop
+}

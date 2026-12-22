@@ -15,6 +15,7 @@ import io.github.saifullah.nurani.kinelark.KinelarkPlayer
 import io.github.saifullah.nurani.kinelark.compose.FullscreenOrientation
 import io.github.saifullah.nurani.kinelark.compose.VideoViewState
 import io.github.saifullah.nurani.kinelark.compose.rotation.KinelarkRotatingScreenProtocol
+import io.github.saifullah.nurani.kinelark.compose.rotation.kinelarkTurnScreen
 import kotlinx.cinterop.ExperimentalForeignApi
 import platform.Foundation.NSSelectorFromString
 import platform.UIKit.UIApplication
@@ -22,6 +23,7 @@ import platform.UIKit.UIColor
 import platform.UIKit.UIInterfaceOrientationMask
 import platform.UIKit.UIInterfaceOrientationMaskLandscape
 import platform.UIKit.UIInterfaceOrientationMaskPortrait
+import platform.UIKit.UIInterfaceOrientationUnknown
 import platform.UIKit.UIModalPresentationOverFullScreen
 import platform.UIKit.UIModalTransitionStyleCrossDissolve
 import platform.UIKit.UIView
@@ -48,10 +50,8 @@ internal actual fun FullscreenHost(player: KinelarkPlayer, state: VideoViewState
 
     LaunchedEffect(screen, orientations) { screen.wantedOrientations = orientations }
     DisposableEffect(screen) {
-        parent.topmost().presentViewController(screen, animated = true, completion = null)
-        onDispose {
-            screen.presentingViewController?.dismissViewControllerAnimated(true, completion = null)
-        }
+        screen.open(parent.topmost())
+        onDispose { screen.close() }
     }
 }
 
@@ -74,12 +74,41 @@ private class FullscreenController(
             }
         }
 
+    private var orientationBefore: UIInterfaceOrientationMask? = null
+    private var isOpen = false
+    private var isClosed = false
+
     init {
         // A plain fullscreen style removes the screen below, which stops its composition. Then nothing
         // there could close this screen again.
         modalPresentationStyle = UIModalPresentationOverFullScreen
         modalPresentationCapturesStatusBarAppearance = true
         modalTransitionStyle = UIModalTransitionStyleCrossDissolve
+    }
+
+    fun open(parent: UIViewController) {
+        orientationBefore = parent.view.window?.windowScene?.interfaceOrientation
+            ?.takeIf { it != UIInterfaceOrientationUnknown }
+            ?.let { 1uL shl it.toInt() }
+        parent.presentViewController(this, animated = true) {
+            isOpen = true
+            if (isClosed) dismiss()
+        }
+    }
+
+    /** UIKit ignores a dismissal while the screen is still opening, so that one waits. */
+    fun close() {
+        isClosed = true
+        if (isOpen) dismiss()
+    }
+
+    private fun dismiss() {
+        val scene = view.window?.windowScene
+        val before = orientationBefore.takeIf { wantedOrientations != null }
+        presentingViewController?.dismissViewControllerAnimated(true) {
+            // The app usually allows every orientation, so it would stay the way this screen turned it.
+            if (scene != null && before != null) kinelarkTurnScreen(scene, before)
+        }
     }
 
     override fun viewDidLoad() {

@@ -9,6 +9,13 @@ import androidx.compose.ui.graphics.Color
  * @property seekStepMs How far a double tap jumps. 0 turns the double tap off.
  * @property hideAfterMs How long the controls stay without a touch while the video plays.
  * @property speeds Speeds in the settings menu. Empty hides that entry.
+ * @property markers Points drawn on the seek bar, such as ad breaks. See [TimebarMarker].
+ * @property chapterBreaks Positions that split the seek bar into chapters.
+ * @property scrubber The shape of the handle on the seek bar.
+ * @property timebarAnimation How the seek bar reacts while it is touched.
+ * @property timebarColors Colours of the seek bar, or null to follow [ControlColors].
+ * @property timebarMetrics Sizes of the parts of the seek bar.
+ * @property showSeekButtons Rewind and fast-forward buttons beside the play button.
  */
 @Immutable
 public data class ControlOptions(
@@ -20,6 +27,13 @@ public data class ControlOptions(
     val showMute: Boolean = true,
     val showPictureInPicture: Boolean = true,
     val showFullscreen: Boolean = true,
+    val showSeekButtons: Boolean = false,
+    val markers: List<TimebarMarker> = emptyList(),
+    val chapterBreaks: List<Long> = emptyList(),
+    val scrubber: ScrubberShape = ScrubberShape.Circle,
+    val timebarAnimation: TimebarAnimation = TimebarAnimation.Grow,
+    val timebarColors: TimebarColors? = null,
+    val timebarMetrics: TimebarMetrics = TimebarMetrics(),
 )
 
 /** Colours of the built-in controls. */
@@ -42,6 +56,8 @@ public data class ControlStrings(
     val replay: String = "Play again",
     val next: String = "Next video",
     val previous: String = "Previous video",
+    val seekBack: String = "Rewind",
+    val seekForward: String = "Fast forward",
     val seekBar: String = "Position",
     val loading: String = "Loading",
     val mute: String = "Mute",

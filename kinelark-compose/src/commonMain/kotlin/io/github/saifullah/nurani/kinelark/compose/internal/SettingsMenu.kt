@@ -47,14 +47,14 @@ import io.github.saifullah.nurani.kinelark.compose.ControlColors
 import io.github.saifullah.nurani.kinelark.compose.ControlOptions
 import io.github.saifullah.nurani.kinelark.compose.ControlStrings
 
-private class Choice(val label: String, val isSelected: Boolean, val select: () -> Unit)
+internal class Choice(val label: String, val isSelected: Boolean, val select: () -> Unit)
 
-private class Setting(val title: String, val value: String, val choices: List<Choice>)
+internal class Setting(val title: String, val value: String, val choices: List<Choice>)
 
 internal fun hasSettings(state: PlayerState, options: ControlOptions): Boolean =
     options.speeds.isNotEmpty() || state.tracks.run { video.size > 1 || audio.size > 1 || subtitles.isNotEmpty() }
 
-private fun settings(player: KinelarkPlayer, state: PlayerState, options: ControlOptions, strings: ControlStrings): List<Setting> = buildList {
+internal fun playerSettings(player: KinelarkPlayer, state: PlayerState, options: ControlOptions, strings: ControlStrings): List<Setting> = buildList {
     fun add(title: String, choices: List<Choice>, value: String = choices.firstOrNull { it.isSelected }?.label.orEmpty()) {
         this += Setting(title, value, choices)
     }
@@ -94,9 +94,7 @@ internal fun BoxScope.SettingsMenu(
     modifier: Modifier,
     onClose: () -> Unit,
 ) {
-    var openTitle by remember { mutableStateOf<String?>(null) }
-    val settings = settings(player, state, options, strings)
-    val open = settings.firstOrNull { it.title == openTitle }
+    val settings = playerSettings(player, state, options, strings)
 
     // A tap outside closes the menu.
     Box(
@@ -112,39 +110,55 @@ internal fun BoxScope.SettingsMenu(
             .pointerInput(Unit) { detectTapGestures { onClose() } },
     )
     Box(Modifier.fillMaxSize().then(modifier).padding(8.dp), contentAlignment = Alignment.BottomEnd) {
-        Column(
-            Modifier
-                .widthIn(max = 260.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(colors.menu)
-                .pointerInput(Unit) { detectTapGestures { } }
-                .verticalScroll(remember(openTitle) { ScrollState(0) })
-                .padding(vertical = 4.dp),
-        ) {
-            if (open == null) {
-                for (setting in settings) {
-                    MenuRow(setting.title, colors, value = setting.value, Modifier.clickable(role = Role.Button) { openTitle = setting.title })
+        SettingsPanelColumn(settings, colors, strings, onSelected = onClose)
+    }
+}
+
+/** The card that lists the settings and their choices. Shared by the built-in menu and the public panel. */
+@Composable
+internal fun SettingsPanelColumn(
+    settings: List<Setting>,
+    colors: ControlColors,
+    strings: ControlStrings,
+    onSelected: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var openTitle by remember { mutableStateOf<String?>(null) }
+    val open = settings.firstOrNull { it.title == openTitle }
+
+    Column(
+        modifier
+            .widthIn(max = 260.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(colors.menu)
+            .pointerInput(Unit) { detectTapGestures { } }
+            .verticalScroll(remember(openTitle) { ScrollState(0) })
+            .padding(vertical = 4.dp),
+    ) {
+        if (open == null) {
+            for (setting in settings) {
+                MenuRow(setting.title, colors, value = setting.value, Modifier.clickable(role = Role.Button) { openTitle = setting.title })
+            }
+        } else {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 44.dp)
+                    .clickable(onClickLabel = strings.back, role = Role.Button) { openTitle = null }
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Image(Icons.ArrowBack, contentDescription = null, Modifier.size(20.dp), colorFilter = ColorFilter.tint(colors.content))
+                Spacer(Modifier.width(12.dp))
+                BasicText(open.title, style = TextStyle(color = colors.content, fontSize = 15.sp, fontWeight = FontWeight.SemiBold))
+            }
+            for (choice in open.choices) {
+                val row = Modifier.selectable(choice.isSelected, role = Role.RadioButton) {
+                    choice.select()
+                    openTitle = null
+                    onSelected()
                 }
-            } else {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 44.dp)
-                        .clickable(onClickLabel = strings.back, role = Role.Button) { openTitle = null }
-                        .padding(horizontal = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Image(Icons.ArrowBack, contentDescription = null, Modifier.size(20.dp), colorFilter = ColorFilter.tint(colors.content))
-                    Spacer(Modifier.width(12.dp))
-                    BasicText(open.title, style = TextStyle(color = colors.content, fontSize = 15.sp, fontWeight = FontWeight.SemiBold))
-                }
-                for (choice in open.choices) {
-                    val row = Modifier.selectable(choice.isSelected, role = Role.RadioButton) {
-                        choice.select()
-                        onClose()
-                    }
-                    MenuRow(choice.label, colors, value = null, row, isSelected = choice.isSelected)
-                }
+                MenuRow(choice.label, colors, value = null, row, isSelected = choice.isSelected)
             }
         }
     }

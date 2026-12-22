@@ -42,7 +42,11 @@ import io.github.saifullah.nurani.kinelark.PlayerConfig
 import io.github.saifullah.nurani.kinelark.RepeatMode
 import io.github.saifullah.nurani.kinelark.ResizeMode
 import io.github.saifullah.nurani.kinelark.VideoSource
+import io.github.saifullah.nurani.kinelark.compose.ControlOptions
+import io.github.saifullah.nurani.kinelark.compose.KinelarkControls
 import io.github.saifullah.nurani.kinelark.compose.KinelarkVideo
+import io.github.saifullah.nurani.kinelark.compose.ScrubberShape
+import io.github.saifullah.nurani.kinelark.compose.TimebarMarker
 import io.github.saifullah.nurani.kinelark.compose.rememberKinelarkPlayer
 import io.github.saifullah.nurani.kinelark.compose.rememberVideoViewState
 
@@ -74,12 +78,26 @@ private fun PlayerScreen() {
         setPlaylist(demoVideos.map { it.source })
     }
     val state by player.state.collectAsState()
+    val view = rememberVideoViewState(autoPictureInPicture = !playInBackground)
 
     KinelarkVideo(
         player = player,
         modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
-        state = rememberVideoViewState(autoPictureInPicture = !playInBackground),
+        state = view,
         resizeMode = resizeMode,
+        controls = {
+            // Showing the customizable seek bar: ad markers, chapters, a diamond handle and seek buttons.
+            KinelarkControls(
+                player = player,
+                state = view,
+                options = ControlOptions(
+                    showSeekButtons = true,
+                    scrubber = ScrubberShape.Diamond,
+                    markers = listOf(TimebarMarker(30_000), TimebarMarker(120_000)),
+                    chapterBreaks = listOf(60_000, 180_000),
+                ),
+            )
+        },
     )
     Row(Modifier.padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Chip(resizeMode.name, isSelected = false) {

@@ -10,9 +10,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -23,7 +20,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -34,12 +30,10 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -48,14 +42,9 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.setProgress
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -83,13 +72,14 @@ internal fun ControlButton(
     isEnabled: Boolean = true,
     buttonSize: Dp = 44.dp,
     iconSize: Dp = 24.dp,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     val interactions = remember { MutableInteractionSource() }
     val isPressed by interactions.collectIsPressedAsState()
     val isFocused by interactions.collectIsFocusedAsState()
     Box(
-        Modifier
+        modifier
             .size(buttonSize)
             .clip(CircleShape)
             .background(if (isPressed) color.copy(alpha = 0.22f) else Color.Transparent)
@@ -119,83 +109,17 @@ internal fun TextButton(text: String, colors: ControlColors, onClick: () -> Unit
 }
 
 @Composable
-internal fun SeekBar(
+internal fun LiveBadge(
     progress: PlaybackProgress,
-    dragPositionMs: Long?,
     colors: ControlColors,
-    label: String,
-    onDrag: (Long?) -> Unit,
-    onSeek: (Long) -> Unit,
+    strings: ControlStrings,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
 ) {
-    val durationMs by rememberUpdatedState(progress.durationMs)
-    val currentOnDrag by rememberUpdatedState(onDrag)
-    val currentOnSeek by rememberUpdatedState(onSeek)
-    val shownMs = dragPositionMs ?: progress.positionMs
-
-    Canvas(
-        Modifier
-            .fillMaxWidth()
-            .height(SeekBarHeight)
-            .semantics {
-                contentDescription = label
-                stateDescription = "${formatTime(shownMs)} / ${formatTime(progress.durationMs)}"
-                progressBarRangeInfo = ProgressBarRangeInfo(shownMs.toFloat(), 0f..progress.durationMs.toFloat())
-                setProgress {
-                    onSeek(it.toLong())
-                    true
-                }
-            }
-            .pointerInput(Unit) {
-                val inset = SeekBarInset.toPx()
-                fun positionAt(x: Float): Long {
-                    val width = (size.width - 2 * inset).coerceAtLeast(1f)
-                    return (((x - inset) / width).coerceIn(0f, 1f) * durationMs).toLong()
-                }
-                awaitEachGesture {
-                    val down = awaitFirstDown()
-                    down.consume()
-                    var position = positionAt(down.position.x)
-                    currentOnDrag(position)
-                    val isFinished = horizontalDrag(down.id) { change ->
-                        change.consume()
-                        position = positionAt(change.position.x)
-                        currentOnDrag(position)
-                    }
-                    if (isFinished) currentOnSeek(position) else currentOnDrag(null)
-                }
-            },
-    ) {
-        val inset = SeekBarInset.toPx()
-        val width = size.width - 2 * inset
-        val trackHeight = 4.dp.toPx()
-        val top = (size.height - trackHeight) / 2
-        fun track(fraction: Float, color: Color) = drawRoundRect(
-            color = color,
-            topLeft = Offset(inset, top),
-            size = Size(width * fraction.coerceIn(0f, 1f), trackHeight),
-            cornerRadius = CornerRadius(trackHeight / 2),
-        )
-        val duration = progress.durationMs.toFloat()
-        track(1f, colors.content.copy(alpha = 0.3f))
-        track(progress.bufferedMs / duration, colors.content.copy(alpha = 0.45f))
-        track(shownMs / duration, colors.accent)
-        drawCircle(
-            color = colors.accent,
-            radius = (if (dragPositionMs != null) 9.dp else 6.dp).toPx(),
-            center = Offset(inset + width * (shownMs / duration).coerceIn(0f, 1f), size.height / 2),
-        )
-    }
-}
-
-internal val SeekBarHeight = 32.dp
-private val SeekBarInset = 10.dp
-
-@Composable
-internal fun LiveBadge(progress: PlaybackProgress, colors: ControlColors, strings: ControlStrings, onClick: () -> Unit) {
     // Players stay a few segments behind the newest one, so this counts as live.
     val isAtEdge = progress.durationMs - progress.positionMs < 20_000
     Row(
-        Modifier
+        modifier
             .heightIn(min = 44.dp)
             .clip(RoundedCornerShape(6.dp))
             .clickable(enabled = !isAtEdge, onClickLabel = strings.goToLive, role = Role.Button, onClick = onClick)

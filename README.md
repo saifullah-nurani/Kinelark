@@ -172,7 +172,63 @@ view.enterPictureInPicture()
 
 - `controls = null` removes the controls, and `VideoSurface` shows only the picture.
 - `ControlStrings` contains every text, including those for screen readers.
+- `overlay` draws on top of the controls and stays visible, for a watermark or your own buttons.
 - `KinelarkVideoView` in `kinelark-core` is a normal Android view and iOS `UIView` for apps without Compose.
+
+### The seek bar
+
+`Timebar` is the seek bar on its own. It shows the buffered amount, ad markers and chapters, takes any
+handle shape and animates when touched. The built-in controls use it, and you can place it anywhere:
+
+```kotlin
+val progress by player.progress.collectAsState()
+
+Timebar(
+    positionMs = progress.positionMs,
+    durationMs = progress.durationMs,
+    bufferedMs = progress.bufferedMs,
+    onSeek = player::seekTo,
+    scrubber = ScrubberShape.Pill,                 // Circle, Pill, Diamond, Square, None or Custom
+    animation = TimebarAnimation.Grow,             // None, Grow, Pop or Expand
+    markers = listOf(TimebarMarker(30_000), TimebarMarker(120_000)),   // ad breaks
+    chapterBreaks = listOf(60_000, 120_000),       // split into chapters
+    colors = TimebarDefaults.colors(played = Color.Red),
+)
+```
+
+The built-in bar reads the same settings from `ControlOptions`:
+
+```kotlin
+KinelarkControls(
+    player, view,
+    options = ControlOptions(
+        showSeekButtons = true,                    // rewind / fast-forward buttons
+        scrubber = ScrubberShape.Diamond,
+        markers = listOf(TimebarMarker(45_000, MarkerKind.Ad)),
+        chapterBreaks = listOf(90_000),
+    ),
+)
+```
+
+### Build your own controls
+
+Each button reads the player itself, so a custom bar is just layout:
+
+```kotlin
+Row(verticalAlignment = Alignment.CenterVertically) {
+    PlayPauseButton(player)
+    MuteButton(player)                             // mute and unmute
+    TimeLabel(player)
+    Spacer(Modifier.weight(1f))
+    SettingsButton { showSheet = true }
+    PictureInPictureButton(view)
+    FullscreenButton(view)
+}
+```
+
+`PreviousButton`, `NextButton`, `SeekBackButton`, `SeekForwardButton` and `LiveIndicator` work the same way.
+For track selection, drop `PlayerSettingsPanel(player)` into your own sheet, or read `player.state.value.tracks`
+and build the list yourself.
 
 ## Setup for some features
 

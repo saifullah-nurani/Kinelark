@@ -34,6 +34,8 @@ import io.github.saifullah.nurani.kinelark.compose.internal.isWholeScreenInPictu
  * @param subtitleStyle How subtitles look, or null to draw them yourself from `player.cues`.
  * @param poster Shown until the first frame of each video, for example a thumbnail.
  * @param controls Drawn over the video, or null for none. Not shown in picture-in-picture.
+ * @param overlay Drawn above the controls and always on top, for example a watermark or custom
+ * buttons. Not shown in picture-in-picture.
  */
 @Composable
 public fun KinelarkVideo(
@@ -45,9 +47,10 @@ public fun KinelarkVideo(
     subtitleStyle: SubtitleStyle? = SubtitleStyle(),
     poster: (@Composable BoxScope.() -> Unit)? = null,
     controls: (@Composable BoxScope.() -> Unit)? = { KinelarkControls(player, state) },
+    overlay: (@Composable BoxScope.() -> Unit)? = null,
 ) {
     val content: @Composable () -> Unit = {
-        VideoContent(player, state, resizeMode, surfaceType, subtitleStyle, poster, controls)
+        VideoContent(player, state, resizeMode, surfaceType, subtitleStyle, poster, controls, overlay)
     }
     val coversScreen = state.isFullscreen || (state.isInPictureInPicture && isWholeScreenInPictureInPicture)
 
@@ -67,6 +70,7 @@ private fun VideoContent(
     subtitleStyle: SubtitleStyle?,
     poster: (@Composable BoxScope.() -> Unit)?,
     controls: (@Composable BoxScope.() -> Unit)?,
+    overlay: (@Composable BoxScope.() -> Unit)?,
 ) {
     val playerState by player.state.collectAsState()
     Box(Modifier.fillMaxSize().background(Color.Black)) {
@@ -77,6 +81,7 @@ private fun VideoContent(
             SubtitleView(player, Modifier.align(Alignment.BottomCenter), subtitleStyle, isRaised)
         }
         if (controls != null && !state.isInPictureInPicture) controls()
+        if (overlay != null && !state.isInPictureInPicture) overlay()
     }
 }
 

@@ -60,8 +60,6 @@ import io.github.saifullah.nurani.kinelark.compose.internal.Icons
 import io.github.saifullah.nurani.kinelark.compose.internal.JumpFeedback
 import io.github.saifullah.nurani.kinelark.compose.internal.LiveBadge
 import io.github.saifullah.nurani.kinelark.compose.internal.ProgressRing
-import io.github.saifullah.nurani.kinelark.compose.internal.SeekBar
-import io.github.saifullah.nurani.kinelark.compose.internal.SeekBarHeight
 import io.github.saifullah.nurani.kinelark.compose.internal.SettingsMenu
 import io.github.saifullah.nurani.kinelark.compose.internal.TextButton
 import io.github.saifullah.nurani.kinelark.compose.internal.formatTime
@@ -85,10 +83,10 @@ public fun KinelarkControls(
 ) {
     val playerState by player.state.collectAsState()
     var isMenuOpen by remember { mutableStateOf(false) }
-    var dragPositionMs by remember { mutableStateOf<Long?>(null) }
+    val timebar = rememberTimebarState()
     var touches by remember { mutableIntStateOf(0) }
 
-    HideControlsLater(state, playerState, options, isBusy = isMenuOpen || dragPositionMs != null, touches)
+    HideControlsLater(state, playerState, options, isBusy = isMenuOpen || timebar.isScrubbing, touches)
 
     // Time runs from left to right in every language.
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
@@ -106,11 +104,10 @@ public fun KinelarkControls(
                         TopRow(playerState, state, options, colors, strings, Modifier.align(Alignment.TopStart))
                     }
                     if (error == null) {
-                        CenterButtons(player, playerState, colors, strings, isSmall) { touches++ }
+                        CenterButtons(player, playerState, options, colors, strings, isSmall) { touches++ }
                         BottomRow(
                             player, playerState, state, options, colors, strings,
-                            dragPositionMs = dragPositionMs,
-                            onDrag = { dragPositionMs = it },
+                            timebar = timebar,
                             onOpenMenu = { isMenuOpen = true },
                             onTouch = { touches++ },
                             modifier = Modifier.align(Alignment.BottomCenter),
@@ -227,6 +224,7 @@ private fun TopRow(
 private fun BoxScope.CenterButtons(
     player: KinelarkPlayer,
     playerState: PlayerState,
+    options: ControlOptions,
     colors: ControlColors,
     strings: ControlStrings,
     isSmall: Boolean,
@@ -238,10 +236,17 @@ private fun BoxScope.CenterButtons(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val hasPlaylist = playerState.playlist.size > 1
+        val canSeek = playerState.isSeekable && options.seekStepMs > 0
         if (hasPlaylist) {
             ControlButton(Icons.Previous, strings.previous, colors.content, isEnabled = playerState.hasPrevious) {
                 onTouch()
                 player.previous()
+            }
+        }
+        if (options.showSeekButtons && canSeek) {
+            ControlButton(Icons.Back10, strings.seekBack, colors.content) {
+                onTouch()
+                player.seekBy(-options.seekStepMs)
             }
         }
         val isEnded = playerState.status == PlaybackStatus.Ended
@@ -264,6 +269,12 @@ private fun BoxScope.CenterButtons(
             onTouch()
             if (wantsPlayback) player.pause() else player.play()
         }
+        if (options.showSeekButtons && canSeek) {
+            ControlButton(Icons.Forward10, strings.seekForward, colors.content) {
+                onTouch()
+                player.seekBy(options.seekStepMs)
+            }
+        }
         if (hasPlaylist) {
             ControlButton(Icons.Next, strings.next, colors.content, isEnabled = playerState.hasNext) {
                 onTouch()
@@ -281,8 +292,7 @@ private fun BottomRow(
     options: ControlOptions,
     colors: ControlColors,
     strings: ControlStrings,
-    dragPositionMs: Long?,
-    onDrag: (Long?) -> Unit,
+    timebar: TimebarState,
     onOpenMenu: () -> Unit,
     onTouch: () -> Unit,
     modifier: Modifier,
@@ -296,7 +306,7 @@ private fun BottomRow(
                     player.seekToLiveEdge()
                 }
             } else {
-                TimeText(progress, dragPositionMs, colors)
+                TimeText(progress, timebar.scrubPositionMs, colors)
             }
             Spacer(Modifier.weight(1f))
             if (options.showMute) {
@@ -327,23 +337,38 @@ private fun BottomRow(
             }
         }
         if (playerState.isSeekable && progress.durationMs > 0) {
-            SeekBar(
-                progress = progress,
-                dragPositionMs = dragPositionMs,
-                colors = colors,
-                label = strings.seekBar,
-                onDrag = onDrag,
+            Timebar(
+                positionMs = progress.positionMs,
+                durationMs = progress.durationMs,
                 onSeek = {
-                    onDrag(null)
+                    onTouch()
                     player.seekTo(it)
                 },
+                bufferedMs = progress.bufferedMs,
+                state = timebar,
+                colors = options.timebarColors ?: timebarColorsFrom(colors),
+                metrics = options.timebarMetrics,
+                scrubber = options.scrubber,
+                animation = options.timebarAnimation,
+                markers = options.markers,
+                chapterBreaks = options.chapterBreaks,
+                contentDescription = strings.seekBar,
+                stateDescription = "${formatTime(timebar.scrubPositionMs ?: progress.positionMs)} / ${formatTime(progress.durationMs)}",
             )
         } else {
             // The buttons above must not move when the video is loaded.
-            Spacer(Modifier.height(SeekBarHeight))
+            Spacer(Modifier.height(options.timebarMetrics.touchHeight))
         }
     }
 }
+
+/** The seek bar follows the control colours unless [ControlOptions.timebarColors] overrides it. */
+private fun timebarColorsFrom(colors: ControlColors): TimebarColors = TimebarDefaults.colors(
+    played = colors.accent,
+    scrubber = colors.accent,
+    buffered = colors.content.copy(alpha = 0.45f),
+    track = colors.content.copy(alpha = 0.3f),
+)
 
 @Composable
 private fun TimeText(progress: PlaybackProgress, dragPositionMs: Long?, colors: ControlColors) {

@@ -1,0 +1,10 @@
+language = Objective-C
+---
+#import <UIKit/UIKit.h>
+
+// Kotlin sees these UIViewController methods as extensions, which it cannot override.
+// Through a protocol it can.
+@protocol KinelarkRotatingScreen
+- (UIInterfaceOrientationMask)supportedInterfaceOrientations;
+- (BOOL)prefersHomeIndicatorAutoHidden;
+@end

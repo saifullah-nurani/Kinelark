@@ -17,5 +17,5 @@ allprojects {
 
 dependencies {
     dokka(projects.kinelarkCore)
-    //dokka(projects.kinelarkCompose)
+    dokka(projects.kinelarkCompose)
 }

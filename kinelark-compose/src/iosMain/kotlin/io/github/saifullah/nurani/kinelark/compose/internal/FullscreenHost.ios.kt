@@ -1,0 +1,104 @@
+@file:OptIn(ExperimentalForeignApi::class)
+
+package io.github.saifullah.nurani.kinelark.compose.internal
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.uikit.LocalUIViewController
+import androidx.compose.ui.window.ComposeUIViewController
+import io.github.saifullah.nurani.kinelark.KinelarkPlayer
+import io.github.saifullah.nurani.kinelark.compose.FullscreenOrientation
+import io.github.saifullah.nurani.kinelark.compose.VideoViewState
+import io.github.saifullah.nurani.kinelark.compose.rotation.KinelarkRotatingScreenProtocol
+import kotlinx.cinterop.ExperimentalForeignApi
+import platform.Foundation.NSSelectorFromString
+import platform.UIKit.UIApplication
+import platform.UIKit.UIColor
+import platform.UIKit.UIInterfaceOrientationMask
+import platform.UIKit.UIInterfaceOrientationMaskLandscape
+import platform.UIKit.UIInterfaceOrientationMaskPortrait
+import platform.UIKit.UIModalPresentationFullScreen
+import platform.UIKit.UIModalTransitionStyleCrossDissolve
+import platform.UIKit.UIView
+import platform.UIKit.UIViewAutoresizingFlexibleHeight
+import platform.UIKit.UIViewAutoresizingFlexibleWidth
+import platform.UIKit.UIViewController
+import platform.UIKit.addChildViewController
+import platform.UIKit.didMoveToParentViewController
+import platform.UIKit.setNeedsUpdateOfSupportedInterfaceOrientations
+
+/** A screen of its own, because only a view controller can turn the device and hide the status bar. */
+@Composable
+internal actual fun FullscreenHost(player: KinelarkPlayer, state: VideoViewState, content: @Composable () -> Unit) {
+    val parent = LocalUIViewController.current
+    val currentContent by rememberUpdatedState(content)
+    val playerState by player.state.collectAsState()
+    val isPortrait = playerState.videoSize?.run { height > width }
+    val orientations = when {
+        state.fullscreenOrientation == FullscreenOrientation.Unchanged || isPortrait == null -> null
+        isPortrait -> UIInterfaceOrientationMaskPortrait
+        else -> UIInterfaceOrientationMaskLandscape
+    }
+    val screen = remember(parent) { FullscreenController(ComposeUIViewController { currentContent() }, orientations) }
+
+    LaunchedEffect(screen, orientations) { screen.wantedOrientations = orientations }
+    DisposableEffect(screen) {
+        parent.topmost().presentViewController(screen, animated = true, completion = null)
+        onDispose {
+            screen.presentingViewController?.dismissViewControllerAnimated(true, completion = null)
+        }
+    }
+}
+
+private tailrec fun UIViewController.topmost(): UIViewController {
+    val next = presentedViewController?.takeUnless { it.isBeingDismissed() } ?: return this
+    return next.topmost()
+}
+
+private class FullscreenController(
+    private val content: UIViewController,
+    wantedOrientations: UIInterfaceOrientationMask?,
+) : UIViewController(nibName = null, bundle = null), KinelarkRotatingScreenProtocol {
+
+    var wantedOrientations: UIInterfaceOrientationMask? = wantedOrientations
+        set(value) {
+            if (field == value) return
+            field = value
+            if (respondsToSelector(NSSelectorFromString("setNeedsUpdateOfSupportedInterfaceOrientations"))) {
+                setNeedsUpdateOfSupportedInterfaceOrientations()
+            }
+        }
+
+    init {
+        modalPresentationStyle = UIModalPresentationFullScreen
+        modalTransitionStyle = UIModalTransitionStyleCrossDissolve
+    }
+
+    override fun viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = UIColor.blackColor
+        addChildViewController(content)
+        val contentView: UIView = content.view
+        contentView.setFrame(view.bounds)
+        contentView.autoresizingMask = UIViewAutoresizingFlexibleWidth or UIViewAutoresizingFlexibleHeight
+        view.addSubview(contentView)
+        content.didMoveToParentViewController(this)
+    }
+
+    override fun prefersStatusBarHidden(): Boolean = true
+
+    override fun prefersHomeIndicatorAutoHidden(): Boolean = true
+
+    /** UIKit throws when nothing here is allowed by the app itself. */
+    override fun supportedInterfaceOrientations(): UIInterfaceOrientationMask {
+        val application = UIApplication.sharedApplication
+        val allowed = application.supportedInterfaceOrientationsForWindow(presentingViewController?.view?.window ?: view.window)
+        val wanted = wantedOrientations ?: return allowed
+        return (wanted and allowed).takeIf { it != 0uL } ?: allowed
+    }
+}

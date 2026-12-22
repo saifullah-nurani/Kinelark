@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -59,6 +60,7 @@ import io.github.saifullah.nurani.kinelark.compose.internal.JumpFeedback
 import io.github.saifullah.nurani.kinelark.compose.internal.LiveBadge
 import io.github.saifullah.nurani.kinelark.compose.internal.ProgressRing
 import io.github.saifullah.nurani.kinelark.compose.internal.SeekBar
+import io.github.saifullah.nurani.kinelark.compose.internal.SeekBarHeight
 import io.github.saifullah.nurani.kinelark.compose.internal.SettingsMenu
 import io.github.saifullah.nurani.kinelark.compose.internal.TextButton
 import io.github.saifullah.nurani.kinelark.compose.internal.formatTime
@@ -95,6 +97,8 @@ public fun KinelarkControls(
 
             val safeArea = if (state.isFullscreen) Modifier.windowInsetsPadding(WindowInsets.safeDrawing) else Modifier
             val error = playerState.error
+            // Below the buttons, so it does not cover them for screen readers.
+            if (error == null) LoadingRing(playerState, colors, strings)
             AnimatedVisibility(state.areControlsVisible, Modifier.fillMaxSize(), enter = fadeIn(), exit = fadeOut()) {
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(scrim(colors.scrim))).then(safeArea)) {
                     if (options.showTitle || state.isFullscreen) {
@@ -113,11 +117,7 @@ public fun KinelarkControls(
                     }
                 }
             }
-            if (error == null) {
-                LoadingRing(playerState, colors, strings)
-            } else {
-                ErrorMessage(error, colors, strings, onRetry = player::play)
-            }
+            if (error != null) ErrorMessage(error, colors, strings, onRetry = player::play)
             if (isMenuOpen) {
                 SettingsMenu(player, playerState, options, colors, strings, safeArea, onClose = { isMenuOpen = false })
             }
@@ -337,6 +337,9 @@ private fun BottomRow(
                     player.seekTo(it)
                 },
             )
+        } else {
+            // The buttons above must not move when the video is loaded.
+            Spacer(Modifier.height(SeekBarHeight))
         }
     }
 }

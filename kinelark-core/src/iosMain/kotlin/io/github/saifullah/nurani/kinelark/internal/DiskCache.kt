@@ -36,16 +36,19 @@ internal object DiskCache {
     private val folder =
         (NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, true).first() as String) + "/kinelark"
     private val open = mutableMapOf<String, Entry>()
+    private var limit: Long? = null
 
     /** Players that show the same video share one entry. Pair each call with [close]. */
     fun open(url: String, maxBytes: Long): Entry {
+        // The first player decides.
+        if (limit == null) limit = maxBytes
         val key = sha256(url)
         val entry = open.getOrPut(key) {
             files.createDirectoryAtPath(folder, withIntermediateDirectories = true, attributes = null, error = null)
             Entry(key)
         }
         entry.users++
-        trim(maxBytes)
+        trim()
         return entry
     }
 
@@ -54,6 +57,7 @@ internal object DiskCache {
         if (--entry.users > 0) return
         entry.closeFile()
         open.remove(entry.key)
+        trim()
     }
 
     fun sizeBytes(): Long = keysOnDisk().sumOf { (open[it] ?: Entry(it)).ranges.size }
@@ -64,7 +68,8 @@ internal object DiskCache {
     }
 
     /** Removes the videos that were used longest ago, but never one that is open. */
-    private fun trim(maxBytes: Long) {
+    private fun trim() {
+        val maxBytes = limit ?: return
         val sizes = keysOnDisk().associateWith { (open[it] ?: Entry(it)).ranges.size }
         var total = sizes.values.sum()
         for (key in sizes.keys.filter { it !in open }.sortedBy(::lastUsed)) {

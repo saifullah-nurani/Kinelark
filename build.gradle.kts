@@ -1,3 +1,5 @@
+import com.vanniktech.maven.publish.MavenPublishBaseExtension
+
 plugins {
     // Declared here so every module shares one plugin classloader.
     alias(libs.plugins.androidApplication) apply false
@@ -18,4 +20,45 @@ allprojects {
 dependencies {
     dokka(projects.kinelarkCore)
     dokka(projects.kinelarkCompose)
+}
+
+subprojects {
+    plugins.withId("com.vanniktech.maven.publish") {
+        configure<MavenPublishBaseExtension> {
+            coordinates(group.toString(), name, version.toString())
+            publishToMavenCentral()
+            // Without a key, publishToMavenLocal still works.
+            if (providers.gradleProperty("signingInMemoryKey").isPresent) signAllPublications()
+
+            pom {
+                val projectUrl = property("PROJECT_URL").toString()
+                name.set(project.name)
+                description.set(
+                    when (project.name) {
+                        "kinelark-core" -> "Video player for Kotlin Multiplatform on Android and iOS"
+                        else -> "Compose Multiplatform views and controls for the Kinelark video player"
+                    },
+                )
+                url.set(projectUrl)
+                inceptionYear.set("2026")
+                licenses {
+                    license {
+                        name.set("MIT License")
+                        url.set("https://opensource.org/licenses/MIT")
+                    }
+                }
+                developers {
+                    developer {
+                        id.set("saifullah-nurani")
+                        name.set("Saifullah Nurani")
+                    }
+                }
+                scm {
+                    url.set(projectUrl)
+                    connection.set("scm:git:$projectUrl.git")
+                    developerConnection.set("scm:git:$projectUrl.git")
+                }
+            }
+        }
+    }
 }

@@ -22,7 +22,7 @@ import platform.UIKit.UIColor
 import platform.UIKit.UIInterfaceOrientationMask
 import platform.UIKit.UIInterfaceOrientationMaskLandscape
 import platform.UIKit.UIInterfaceOrientationMaskPortrait
-import platform.UIKit.UIModalPresentationFullScreen
+import platform.UIKit.UIModalPresentationOverFullScreen
 import platform.UIKit.UIModalTransitionStyleCrossDissolve
 import platform.UIKit.UIView
 import platform.UIKit.UIViewAutoresizingFlexibleHeight
@@ -75,7 +75,10 @@ private class FullscreenController(
         }
 
     init {
-        modalPresentationStyle = UIModalPresentationFullScreen
+        // A plain fullscreen style removes the screen below, which stops its composition. Then nothing
+        // there could close this screen again.
+        modalPresentationStyle = UIModalPresentationOverFullScreen
+        modalPresentationCapturesStatusBarAppearance = true
         modalTransitionStyle = UIModalTransitionStyleCrossDissolve
     }
 

@@ -34,6 +34,9 @@ public class KinelarkVideoView(
         SurfaceType.Surface -> SurfaceView(context)
         SurfaceType.Texture -> TextureView(context)
     }
+
+    /** Hides the last frame of the previous video until the current one has a frame. */
+    private val shutter = View(context).apply { setBackgroundColor(Color.BLACK) }
     private var stateJob: Job? = null
     private var videoSize: VideoSize? = null
 
@@ -58,6 +61,7 @@ public class KinelarkVideoView(
     init {
         setBackgroundColor(Color.BLACK)
         addView(surface)
+        addView(shutter)
     }
 
     private fun attach(player: KinelarkPlayer) {
@@ -93,6 +97,7 @@ public class KinelarkVideoView(
         val player = player
         if (player == null || !isAttachedToWindow) {
             keepScreenOn = false
+            if (player == null) shutter.visibility = VISIBLE
             return
         }
         stateJob = viewScope.launch(Dispatchers.Main.immediate) {
@@ -100,6 +105,11 @@ public class KinelarkVideoView(
                 player.state.map { it.videoSize }.distinctUntilChanged().collect {
                     videoSize = it
                     requestLayout()
+                }
+            }
+            launch {
+                player.state.map { it.hasRenderedFirstFrame }.distinctUntilChanged().collect {
+                    shutter.visibility = if (it) GONE else VISIBLE
                 }
             }
             player.state.map { it.isPlaying }.distinctUntilChanged().collect { keepScreenOn = it }
@@ -115,12 +125,17 @@ public class KinelarkVideoView(
             MeasureSpec.makeMeasureSpec(childWidth, MeasureSpec.EXACTLY),
             MeasureSpec.makeMeasureSpec(childHeight, MeasureSpec.EXACTLY),
         )
+        shutter.measure(
+            MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
+            MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY),
+        )
     }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
         val x = (right - left - surface.measuredWidth) / 2
         val y = (bottom - top - surface.measuredHeight) / 2
         surface.layout(x, y, x + surface.measuredWidth, y + surface.measuredHeight)
+        shutter.layout(0, 0, right - left, bottom - top)
     }
 
     private fun surfaceSize(width: Int, height: Int): Pair<Int, Int> {

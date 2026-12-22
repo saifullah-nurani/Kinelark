@@ -69,11 +69,13 @@ internal actual fun FullscreenHost(player: KinelarkPlayer, state: VideoViewState
 private fun HideSystemBars(activity: Activity) = DisposableEffect(activity) {
     val window = activity.window
     val controller = WindowCompat.getInsetsController(window, window.decorView)
-    val bars = WindowInsetsCompat.Type.systemBars()
-    val wereVisible = ViewCompat.getRootWindowInsets(window.decorView)?.isVisible(bars) ?: true
+    val insets = ViewCompat.getRootWindowInsets(window.decorView)
+    // Asked one by one: together they only count as visible when every kind of bar exists.
+    val barsBefore = listOf(WindowInsetsCompat.Type.statusBars(), WindowInsetsCompat.Type.navigationBars())
+        .filter { insets?.isVisible(it) ?: true }
     val behaviorBefore = controller.systemBarsBehavior
     controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-    controller.hide(bars)
+    controller.hide(WindowInsetsCompat.Type.systemBars())
 
     var cutoutModeBefore: Int? = null
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -83,7 +85,7 @@ private fun HideSystemBars(activity: Activity) = DisposableEffect(activity) {
         }
     }
     onDispose {
-        if (wereVisible) controller.show(bars)
+        barsBefore.forEach(controller::show)
         controller.systemBarsBehavior = behaviorBefore
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && cutoutModeBefore != null) {
             window.attributes = window.attributes.apply { layoutInDisplayCutoutMode = cutoutModeBefore }

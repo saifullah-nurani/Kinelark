@@ -135,7 +135,7 @@ internal fun SeekBar(
     Canvas(
         Modifier
             .fillMaxWidth()
-            .height(32.dp)
+            .height(SeekBarHeight)
             .semantics {
                 contentDescription = label
                 stateDescription = "${formatTime(shownMs)} / ${formatTime(progress.durationMs)}"
@@ -187,6 +187,7 @@ internal fun SeekBar(
     }
 }
 
+internal val SeekBarHeight = 32.dp
 private val SeekBarInset = 10.dp
 
 @Composable

@@ -30,5 +30,5 @@ dependencyResolutionManagement {
 
 include(":kinelark-core")
 include(":kinelark-compose")
-//include(":sample")
-//include(":androidApp")
+include(":sample")
+include(":androidApp")

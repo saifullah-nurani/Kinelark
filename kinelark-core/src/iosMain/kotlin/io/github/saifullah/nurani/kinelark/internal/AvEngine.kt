@@ -18,6 +18,12 @@ import io.github.saifullah.nurani.kinelark.resolvedType
 import kotlinx.cinterop.CValue
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.useContents
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import platform.AVFAudio.AVAudioSessionInterruptionNotification
 import platform.AVFAudio.AVAudioSessionInterruptionOptionKey
 import platform.AVFAudio.AVAudioSessionInterruptionOptionShouldResume
@@ -95,6 +101,7 @@ import platform.AVFoundation.CMTimeRangeValue
 import platform.CoreMedia.CMTimeRange
 import platform.Foundation.NSAttributedString
 import platform.Foundation.NSError
+import platform.Foundation.NSFileManager
 import platform.Foundation.NSNotification
 import platform.Foundation.NSNumber
 import platform.Foundation.NSProcessInfo
@@ -117,6 +124,11 @@ internal class AvEngine(private val config: PlayerConfig) : PlayerEngine {
 
     private var playWhenReady = false
     private var isInterrupted = false
+
+    /** The video is already gone when the listener hears about an error, but it still wants to know the position. */
+    private var positionAtFailureMs = 0L
+    private var errorCheck: Job? = null
+    private val scope = MainScope()
     private var speed = 1f
     private var isLooping = false
     private var quality: VideoQuality = VideoQuality.Auto
@@ -163,6 +175,7 @@ internal class AvEngine(private val config: PlayerConfig) : PlayerEngine {
             itemObserver?.stop()
             observers.removeAll()
             cueReader.stop()
+            keepAlive.forEach { (it as? CachingLoader)?.close() }
         }
     }
 
@@ -172,7 +185,7 @@ internal class AvEngine(private val config: PlayerConfig) : PlayerEngine {
 
     override val positionMs: Long
         get() {
-            val current = current ?: return 0
+            val current = current ?: return positionAtFailureMs
             if (!current.isPrepared) return current.startPositionMs
             return (current.item.currentTime().toMs() - windowStartMs(current)).coerceAtLeast(0)
         }
@@ -247,6 +260,14 @@ internal class AvEngine(private val config: PlayerConfig) : PlayerEngine {
     }
 
     private fun createAsset(source: VideoSource, url: NSURL, keepAlive: MutableList<Any>): AVURLAsset {
+        val scheme = url.scheme?.lowercase()
+        val canCache = source.drm == null && source.resolvedType() == SourceType.Progressive && (scheme == "http" || scheme == "https")
+        val disguisedUrl = if (config.cache != null && canCache) disguiseForCaching(url) else null
+        if (config.cache != null && disguisedUrl != null) {
+            val loader = CachingLoader(url, source.headers, config.cache.maxBytes)
+            keepAlive += loader
+            return AVURLAsset(uRL = disguisedUrl, options = null).also(loader::attachTo)
+        }
         val asset = AVURLAsset(
             uRL = url,
             options = if (source.headers.isEmpty()) null else mapOf<Any?, Any>("AVURLAssetHTTPHeaderFieldsKey" to source.headers),
@@ -267,6 +288,9 @@ internal class AvEngine(private val config: PlayerConfig) : PlayerEngine {
         current?.dispose()
         current = null
         isInterrupted = false
+        errorCheck?.cancel()
+        errorCheck = null
+        positionAtFailureMs = 0
     }
 
     override fun play() {
@@ -383,6 +407,7 @@ internal class AvEngine(private val config: PlayerConfig) : PlayerEngine {
         playerObserver.stop()
         systemObservers.removeAll()
         nowPlaying?.release()
+        scope.cancel()
         AudioSession.deactivate(this)
     }
 
@@ -425,6 +450,7 @@ internal class AvEngine(private val config: PlayerConfig) : PlayerEngine {
         )
         if (state == current.reported) return
         current.reported = state
+        if (state.isBuffering && !state.isLive) endIfStuck(current)
         if (state.isBuffering) listener.onBuffering() else listener.onReady(state.isLive, state.isSeekable)
     }
 
@@ -460,12 +486,43 @@ internal class AvEngine(private val config: PlayerConfig) : PlayerEngine {
         }
     }
 
+    /** AVPlayer sometimes waits forever for the last few milliseconds of an HLS stream. */
+    private fun endIfStuck(target: Loaded) {
+        fun isAtTheEnd() = current === target && !target.isSeeking && durationMs > 0 && durationMs - positionMs < END_TOLERANCE_MS
+        if (!isAtTheEnd()) return
+        val position = positionMs
+        scope.launch {
+            delay(STUCK_AFTER_MS)
+            val isWaiting = player.timeControlStatus == AVPlayerTimeControlStatusWaitingToPlayAtSpecifiedRate
+            if (isAtTheEnd() && isWaiting && positionMs == position) onReachedEnd(target)
+        }
+    }
+
     private fun fail(target: Loaded, error: NSError?) {
         if (current !== target) return
+        val path = target.source.uri.toNSURL()?.path
+        if (!target.isRemote && path != null && !NSFileManager.defaultManager.fileExistsAtPath(path)) {
+            disposeCurrent()
+            player.replaceCurrentItemWithPlayerItem(null)
+            listener.onError(PlayerError(PlayerErrorCode.SourceNotFound, "No file at $path"))
+            return
+        }
         val result = error.toPlayerError(target.isRemote)
+        val position = positionMs
         disposeCurrent()
+        positionAtFailureMs = position
         player.replaceCurrentItemWithPlayerItem(null)
-        listener.onError(result)
+        if (!target.isRemote || result.httpStatus != null || result.code == PlayerErrorCode.Drm) {
+            listener.onError(result)
+            return
+        }
+        // AVPlayer often reports a missing web file as "cannot open", so ask the server.
+        errorCheck = scope.launch {
+            val status = withTimeoutOrNull(STATUS_CHECK_MS) { httpStatus(target.source.uri, target.source.headers) }
+            listener.onError(
+                if (status != null && status >= 400) PlayerError(PlayerErrorCode.HttpStatus, "HTTP $status. ${result.message}", status) else result,
+            )
+        }
     }
 
     private fun reportVideoSize(target: Loaded) {
@@ -636,6 +693,9 @@ internal class AvEngine(private val config: PlayerConfig) : PlayerEngine {
 
     private companion object {
         const val MIN_LIVE_WINDOW_MS = 10_000L
+        const val STATUS_CHECK_MS = 5_000L
+        const val END_TOLERANCE_MS = 250L
+        const val STUCK_AFTER_MS = 1_000L
         val OBSERVED_ITEM_KEYS = listOf("status", "presentationSize", "duration", "seekableTimeRanges")
         val isSimulator = NSProcessInfo.processInfo.environment.containsKey("SIMULATOR_UDID")
         val zeroTime: CValue<CMTime> = CMTimeMake(0, 1000)

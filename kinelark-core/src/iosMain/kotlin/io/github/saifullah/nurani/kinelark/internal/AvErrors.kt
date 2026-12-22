@@ -23,6 +23,7 @@ internal fun NSError?.toPlayerError(isRemote: Boolean): PlayerError {
 /** iOS hides most HTTP errors behind other codes. */
 private fun NSError.httpStatus(isRemote: Boolean): Int? = when {
     !isRemote -> null
+    domain == HTTP_ERROR_DOMAIN -> code.toInt()
     domain == NSURLErrorDomain -> when (code) {
         -1100L -> 404
         -1102L -> 403
@@ -41,6 +42,7 @@ private fun NSError.httpStatus(isRemote: Boolean): Int? = when {
 }
 
 private fun NSError.knownCode(): PlayerErrorCode? = when (domain) {
+    FAIRPLAY_ERROR_DOMAIN -> PlayerErrorCode.Drm
     NSURLErrorDomain -> when (code) {
         -1100L, -1101L, -1102L -> PlayerErrorCode.SourceNotFound
         -1000L, -1002L, -1022L -> PlayerErrorCode.UnsupportedSource

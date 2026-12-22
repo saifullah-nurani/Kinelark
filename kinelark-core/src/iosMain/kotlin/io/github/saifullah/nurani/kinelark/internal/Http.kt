@@ -65,6 +65,21 @@ internal suspend fun fetch(uri: String, headers: Map<String, String>, body: Byte
     }
 }
 
+/** The status the server gives for [uri], or null when it cannot be reached. */
+internal suspend fun httpStatus(uri: String, headers: Map<String, String>): Int? {
+    val url = uri.toNSURL() ?: return null
+    return suspendCancellableCoroutine { continuation ->
+        val request = NSMutableURLRequest(uRL = url)
+        headers.forEach { (name, value) -> request.setValue(value, forHTTPHeaderField = name) }
+        request.setValue("bytes=0-1", forHTTPHeaderField = "Range")
+        val task = NSURLSession.sharedSession.dataTaskWithRequest(request) { _, response, _ ->
+            continuation.resume((response as? NSHTTPURLResponse)?.statusCode?.toInt())
+        }
+        continuation.invokeOnCancellation { task.cancel() }
+        task.resume()
+    }
+}
+
 internal fun NSData.toByteArray(): ByteArray {
     val size = length.toInt()
     if (size == 0) return ByteArray(0)

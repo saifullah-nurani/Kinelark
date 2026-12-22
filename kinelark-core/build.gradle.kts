@@ -37,7 +37,17 @@ kotlin {
         }
     }
 
+    applyDefaultHierarchyTemplate()
+
     sourceSets {
+        // Tests that need a real player. They run on iOS and on Android devices, but not on the JVM.
+        val playbackTest = create("playbackTest") { dependsOn(commonTest.get()) }
+        iosTest.get().dependsOn(playbackTest)
+        getByName("androidDeviceTest") {
+            dependsOn(playbackTest)
+            resources.srcDir("testmedia")
+        }
+
         commonMain.dependencies {
             api(libs.kotlinx.coroutines.core)
         }
@@ -61,4 +71,12 @@ kotlin {
             implementation(libs.androidx.testRunner)
         }
     }
+}
+
+tasks.withType<org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeSimulatorTest>().configureEach {
+    // The prefix makes simctl pass the variable on to the test process.
+    environment("SIMCTL_CHILD_KINELARK_TEST_MEDIA", file("testmedia/media").absolutePath)
+    // Audio only works in a booted simulator, so boot one first: xcrun simctl boot "iPhone 17"
+    standalone.set(false)
+    device.set("booted")
 }

@@ -7,6 +7,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.HttpDataSource
 import io.github.saifullah.nurani.kinelark.PlayerError
 import io.github.saifullah.nurani.kinelark.PlayerErrorCode
+import java.io.EOFException
 import java.io.FileNotFoundException
 import java.net.MalformedURLException
 
@@ -30,10 +31,11 @@ internal fun PlaybackException.toPlayerError(): PlayerError {
             PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE,
             -> PlayerErrorCode.InvalidMedia
 
-            in 2000..2999 -> if (causes.any { it is HttpDataSource.HttpDataSourceException } || errorCode in NETWORK_CODES) {
-                PlayerErrorCode.Network
-            } else {
-                PlayerErrorCode.SourceNotFound
+            in 2000..2999 -> when {
+                causes.any { it is HttpDataSource.HttpDataSourceException } || errorCode in NETWORK_CODES -> PlayerErrorCode.Network
+                // The file ends too early.
+                causes.any { it is EOFException } -> PlayerErrorCode.InvalidMedia
+                else -> PlayerErrorCode.SourceNotFound
             }
             in 3000..3999 -> PlayerErrorCode.InvalidMedia
             in 4000..5999 -> PlayerErrorCode.Decoder

@@ -16,6 +16,7 @@ import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSourceUtil
 import androidx.media3.datasource.DataSpec
+import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
@@ -46,6 +47,7 @@ internal class ExoEngine(context: Context, config: PlayerConfig) : PlayerEngine 
     /** Where each public track id points inside ExoPlayer. */
     private var trackGroups: Map<String, Pair<ExoTracks.Group, List<Int>>> = emptyMap()
     private var isSeekPending = false
+    private var isSizeFromDecoder = false
 
     val exo: ExoPlayer = ExoPlayer.Builder(context, DefaultRenderersFactory(context).setEnableDecoderFallback(true))
         .setLooper(Looper.getMainLooper())
@@ -81,11 +83,12 @@ internal class ExoEngine(context: Context, config: PlayerConfig) : PlayerEngine 
         this.listener = listener
         updateTrackSelection { setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true) }
         exo.addListener(PlayerListener())
-        exo.addAnalyticsListener(BandwidthListener())
+        exo.addAnalyticsListener(DetailsListener())
     }
 
     override fun load(source: VideoSource, startPositionMs: Long, playWhenReady: Boolean) {
         isSeekPending = false
+        isSizeFromDecoder = false
         trackGroups = emptyMap()
         updateTrackSelection {
             clearOverridesOfType(C.TRACK_TYPE_AUDIO)
@@ -97,6 +100,9 @@ internal class ExoEngine(context: Context, config: PlayerConfig) : PlayerEngine 
             listener.onError(PlayerError(PlayerErrorCode.Drm, "FairPlay is not available on Android"))
             return
         }
+        // The last video may have failed a moment ago without this thread knowing yet. Then prepare() would
+        // do nothing and the new video would get the old error. After stop() it always prepares.
+        exo.stop()
         exo.setMediaSource(mediaSources.create(source), if (startPositionMs > 0) startPositionMs else C.TIME_UNSET)
         exo.playWhenReady = playWhenReady
         exo.prepare()
@@ -223,9 +229,13 @@ internal class ExoEngine(context: Context, config: PlayerConfig) : PlayerEngine 
             if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) listener.onLooped()
         }
 
-        override fun onVideoSizeChanged(videoSize: ExoVideoSize) = listener.onVideoSize(
-            VideoSize((videoSize.width * videoSize.pixelWidthHeightRatio).roundToInt(), videoSize.height),
-        )
+        override fun onVideoSizeChanged(videoSize: ExoVideoSize) {
+            if (videoSize.width == 0 || videoSize.height == 0) return
+            isSizeFromDecoder = true
+            listener.onVideoSize(
+                VideoSize((videoSize.width * videoSize.pixelWidthHeightRatio).roundToInt(), videoSize.height),
+            )
+        }
 
         override fun onRenderedFirstFrame() = listener.onFirstFrame()
 
@@ -258,7 +268,20 @@ internal class ExoEngine(context: Context, config: PlayerConfig) : PlayerEngine 
         }
     }
 
-    private inner class BandwidthListener : AnalyticsListener {
+    private inner class DetailsListener : AnalyticsListener {
+
+        /** Without a view there is no decoder to report a size, so take it from the stream. */
+        override fun onVideoInputFormatChanged(
+            eventTime: AnalyticsListener.EventTime,
+            format: Format,
+            decoderReuseEvaluation: DecoderReuseEvaluation?,
+        ) {
+            if (isSizeFromDecoder || format.width <= 0 || format.height <= 0) return
+            val width = (format.width * format.pixelWidthHeightRatio).roundToInt()
+            val isSideways = format.rotationDegrees == 90 || format.rotationDegrees == 270
+            listener.onVideoSize(if (isSideways) VideoSize(format.height, width) else VideoSize(width, format.height))
+        }
+
         override fun onBandwidthEstimate(
             eventTime: AnalyticsListener.EventTime,
             totalLoadTimeMs: Int,

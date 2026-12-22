@@ -13,7 +13,7 @@ internal interface PictureInPictureControl {
     fun exit()
 }
 
-/** The platform view that shows the picture. [state] is null when it is used without [KinelarkVideo]. */
+/** The platform view that shows the picture. [state] is null when `VideoSurface` is used on its own. */
 @Composable
 internal expect fun PlatformVideoSurface(
     player: KinelarkPlayer?,

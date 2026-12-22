@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- Only for playInBackground. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -22,10 +23,12 @@
             </intent-filter>
         </activity>
 
+        <!-- Exported so that the system, Bluetooth devices and cars can control playback. -->
         <service
             android:name="io.github.saifullah.nurani.kinelark.KinelarkPlaybackService"
             android:exported="true"
-            android:foregroundServiceType="mediaPlayback">
+            android:foregroundServiceType="mediaPlayback"
+            tools:ignore="ExportedService">
             <intent-filter>
                 <action android:name="androidx.media3.session.MediaSessionService" />
             </intent-filter>

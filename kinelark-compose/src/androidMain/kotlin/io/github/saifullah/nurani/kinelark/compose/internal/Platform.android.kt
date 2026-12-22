@@ -3,6 +3,7 @@ package io.github.saifullah.nurani.kinelark.compose.internal
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.os.Build
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
@@ -32,7 +33,9 @@ internal actual fun PlatformVideoSurface(
             update = {
                 it.player = player
                 it.resizeMode = resizeMode
-                (state?.pictureInPicture as? ActivityPictureInPicture)?.videoView = it
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    (state?.pictureInPicture as? ActivityPictureInPicture)?.videoView = it
+                }
             },
         )
     }

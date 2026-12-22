@@ -39,5 +39,6 @@ kotlin {
 
 dependencies {
     implementation(projects.sample)
+    implementation(projects.kinelarkCore) // The playback service in the manifest
     implementation(libs.androidx.activity.compose)
 }

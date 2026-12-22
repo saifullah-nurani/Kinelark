@@ -37,7 +37,7 @@ kotlin {
             api(projects.kinelarkCore)
             api(libs.compose.runtime)
             api(libs.compose.ui)
-            implementation(libs.compose.foundation)
+            api(libs.compose.foundation)
         }
         commonTest.dependencies {
             implementation(libs.kotlin.test)

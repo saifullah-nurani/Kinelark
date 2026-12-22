@@ -91,7 +91,7 @@ internal fun BoxScope.SettingsMenu(
     options: ControlOptions,
     colors: ControlColors,
     strings: ControlStrings,
-    safeArea: Modifier,
+    modifier: Modifier,
     onClose: () -> Unit,
 ) {
     var openTitle by remember { mutableStateOf<String?>(null) }
@@ -111,7 +111,7 @@ internal fun BoxScope.SettingsMenu(
             }
             .pointerInput(Unit) { detectTapGestures { onClose() } },
     )
-    Box(Modifier.fillMaxSize().then(safeArea).padding(8.dp), contentAlignment = Alignment.BottomEnd) {
+    Box(Modifier.fillMaxSize().then(modifier).padding(8.dp), contentAlignment = Alignment.BottomEnd) {
         Column(
             Modifier
                 .widthIn(max = 260.dp)

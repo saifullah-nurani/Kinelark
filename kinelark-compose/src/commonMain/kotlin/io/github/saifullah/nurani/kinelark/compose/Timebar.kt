@@ -100,7 +100,7 @@ public fun Timebar(
     )
 
     val gesture = if (enabled && durationMs > 0) {
-        Modifier.pointerInput(Unit) {
+        Modifier.pointerInput(state, metrics) {
             val insetPx = metrics.horizontalInset.toPx()
             fun positionAt(x: Float): Long {
                 val usable = (size.width - 2 * insetPx).coerceAtLeast(1f)
@@ -112,14 +112,18 @@ public fun Timebar(
                 var position = positionAt(down.position.x)
                 state.scrubPositionMs = position
                 latestOnScrub(position)
-                val finished = horizontalDrag(down.id) { change ->
-                    change.consume()
-                    position = positionAt(change.position.x)
-                    state.scrubPositionMs = position
-                    latestOnScrub(position)
+                val finished = try {
+                    horizontalDrag(down.id) { change ->
+                        change.consume()
+                        position = positionAt(change.position.x)
+                        state.scrubPositionMs = position
+                        latestOnScrub(position)
+                    }
+                } finally {
+                    // Also when the bar disappears during a drag.
+                    state.scrubPositionMs = null
+                    latestOnScrub(null)
                 }
-                state.scrubPositionMs = null
-                latestOnScrub(null)
                 if (finished) latestOnSeek(position)
             }
         }
@@ -213,7 +217,6 @@ public data class TimebarMarker(
     val positionMs: Long,
     val kind: MarkerKind = MarkerKind.Ad,
     val color: Color? = null,
-    val label: String? = null,
 )
 
 /** What a [TimebarMarker] stands for. It decides the default colour. */

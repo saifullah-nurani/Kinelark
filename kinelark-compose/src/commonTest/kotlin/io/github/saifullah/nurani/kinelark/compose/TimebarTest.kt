@@ -2,10 +2,16 @@
 
 package io.github.saifullah.nurani.kinelark.compose
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
@@ -134,6 +140,38 @@ class TimebarTest {
             }
         }
         onAllNodesWithContentDescription("Position").assertCountEquals(shapes.size)
+    }
+
+    @Test
+    fun removingTheBarDuringADragEndsIt() = runComposeUiTest {
+        val seeks = mutableListOf<Long>()
+        val state = TimebarState()
+        var isShown by mutableStateOf(true)
+        setContent {
+            Box(Modifier.size(360.dp, 40.dp)) {
+                if (isShown) Timebar(0, 200_000, onSeek = { seeks += it }, state = state)
+            }
+        }
+        onNodeWithContentDescription("Position").performTouchInput { down(center); moveBy(Offset(40f, 0f)) }
+        assertTrue(state.isScrubbing)
+        isShown = false
+        waitForIdle()
+        assertFalse(state.isScrubbing)
+        assertEquals(emptyList(), seeks)
+    }
+
+    @Test
+    fun everyPartOfTheVideoCanBeReplaced() = runComposeUiTest {
+        setContent {
+            KinelarkVideo(
+                FakePlayer(FakePlayer.paused()),
+                Modifier.size(360.dp, 220.dp),
+                controls = { BasicText("my controls") },
+                overlay = { BasicText("my overlay") },
+                surface = { BasicText("my surface") },
+            )
+        }
+        for (part in listOf("my controls", "my overlay", "my surface")) onNodeWithText(part).assertExists()
     }
 
     // ----- building blocks -----

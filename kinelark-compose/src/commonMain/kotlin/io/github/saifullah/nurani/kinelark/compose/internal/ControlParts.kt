@@ -69,10 +69,10 @@ internal fun ControlButton(
     icon: ImageVector,
     label: String,
     color: Color,
+    modifier: Modifier = Modifier,
     isEnabled: Boolean = true,
     buttonSize: Dp = 44.dp,
     iconSize: Dp = 24.dp,
-    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     val interactions = remember { MutableInteractionSource() }

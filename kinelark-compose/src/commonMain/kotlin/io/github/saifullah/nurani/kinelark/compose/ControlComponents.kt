@@ -103,7 +103,7 @@ public fun PreviousButton(
     iconSize: Dp = 24.dp,
 ) {
     val state by player.state.collectAsState()
-    ControlButton(Icons.Previous, strings.previous, colors.content, isEnabled = state.hasPrevious, buttonSize, iconSize, modifier) {
+    ControlButton(Icons.Previous, strings.previous, colors.content, modifier, isEnabled = state.hasPrevious, buttonSize, iconSize) {
         player.previous()
     }
 }
@@ -119,7 +119,7 @@ public fun NextButton(
     iconSize: Dp = 24.dp,
 ) {
     val state by player.state.collectAsState()
-    ControlButton(Icons.Next, strings.next, colors.content, isEnabled = state.hasNext, buttonSize, iconSize, modifier) {
+    ControlButton(Icons.Next, strings.next, colors.content, modifier, isEnabled = state.hasNext, buttonSize, iconSize) {
         player.next()
     }
 }
@@ -135,7 +135,7 @@ public fun SeekBackButton(
     buttonSize: Dp = 44.dp,
     iconSize: Dp = 24.dp,
 ) {
-    ControlButton(Icons.Back10, strings.seekBack, colors.content, isEnabled = true, buttonSize, iconSize, modifier) {
+    ControlButton(Icons.Back10, strings.seekBack, colors.content, modifier, isEnabled = true, buttonSize, iconSize) {
         player.seekBy(-stepMs)
     }
 }
@@ -151,7 +151,7 @@ public fun SeekForwardButton(
     buttonSize: Dp = 44.dp,
     iconSize: Dp = 24.dp,
 ) {
-    ControlButton(Icons.Forward10, strings.seekForward, colors.content, isEnabled = true, buttonSize, iconSize, modifier) {
+    ControlButton(Icons.Forward10, strings.seekForward, colors.content, modifier, isEnabled = true, buttonSize, iconSize) {
         player.seekBy(stepMs)
     }
 }
@@ -189,7 +189,7 @@ public fun PictureInPictureButton(
     iconSize: Dp = 24.dp,
 ) {
     if (!state.isPictureInPictureSupported) return
-    ControlButton(Icons.PictureInPicture, strings.pictureInPicture, colors.content, isEnabled = true, buttonSize, iconSize, modifier) {
+    ControlButton(Icons.PictureInPicture, strings.pictureInPicture, colors.content, modifier, isEnabled = true, buttonSize, iconSize) {
         state.enterPictureInPicture()
     }
 }
@@ -204,7 +204,7 @@ public fun SettingsButton(
     iconSize: Dp = 24.dp,
     onClick: () -> Unit,
 ) {
-    ControlButton(Icons.Settings, strings.settings, colors.content, isEnabled = true, buttonSize, iconSize, modifier, onClick)
+    ControlButton(Icons.Settings, strings.settings, colors.content, modifier, isEnabled = true, buttonSize, iconSize, onClick)
 }
 
 /** The current time, as `1:05 / 3:20`. */

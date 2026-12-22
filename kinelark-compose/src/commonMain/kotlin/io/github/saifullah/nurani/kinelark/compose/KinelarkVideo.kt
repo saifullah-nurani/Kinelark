@@ -36,6 +36,8 @@ import io.github.saifullah.nurani.kinelark.compose.internal.isWholeScreenInPictu
  * @param controls Drawn over the video, or null for none. Not shown in picture-in-picture.
  * @param overlay Drawn above the controls and always on top, for example a watermark or custom
  * buttons. Not shown in picture-in-picture.
+ * @param surface Replaces the picture, for example to put [VideoSurface] in your own frame. Null shows
+ * the normal one. On Android, picture-in-picture animates smoothly only with the normal one.
  */
 @Composable
 public fun KinelarkVideo(
@@ -48,9 +50,10 @@ public fun KinelarkVideo(
     poster: (@Composable BoxScope.() -> Unit)? = null,
     controls: (@Composable BoxScope.() -> Unit)? = { KinelarkControls(player, state) },
     overlay: (@Composable BoxScope.() -> Unit)? = null,
+    surface: (@Composable BoxScope.() -> Unit)? = null,
 ) {
     val content: @Composable () -> Unit = {
-        VideoContent(player, state, resizeMode, surfaceType, subtitleStyle, poster, controls, overlay)
+        VideoContent(player, state, resizeMode, surfaceType, subtitleStyle, poster, controls, overlay, surface)
     }
     val coversScreen = state.isFullscreen || (state.isInPictureInPicture && isWholeScreenInPictureInPicture)
 
@@ -71,10 +74,15 @@ private fun VideoContent(
     poster: (@Composable BoxScope.() -> Unit)?,
     controls: (@Composable BoxScope.() -> Unit)?,
     overlay: (@Composable BoxScope.() -> Unit)?,
+    surface: (@Composable BoxScope.() -> Unit)?,
 ) {
     val playerState by player.state.collectAsState()
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        VideoSurface(player, Modifier.fillMaxSize(), resizeMode, surfaceType, state)
+        if (surface != null) {
+            surface()
+        } else {
+            VideoSurface(player, Modifier.fillMaxSize(), resizeMode, surfaceType, state)
+        }
         if (poster != null && !playerState.hasRenderedFirstFrame) poster()
         if (subtitleStyle != null) {
             val isRaised = controls != null && state.areControlsVisible && !state.isInPictureInPicture

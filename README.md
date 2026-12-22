@@ -173,6 +173,7 @@ view.enterPictureInPicture()
 - `controls = null` removes the controls, and `VideoSurface` shows only the picture.
 - `ControlStrings` contains every text, including those for screen readers.
 - `overlay` draws on top of the controls and stays visible, for a watermark or your own buttons.
+- `surface` replaces the picture, for example to put `VideoSurface` in your own frame.
 - `KinelarkVideoView` in `kinelark-core` is a normal Android view and iOS `UIView` for apps without Compose.
 
 ### The seek bar

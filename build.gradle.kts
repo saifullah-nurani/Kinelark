@@ -27,8 +27,9 @@ subprojects {
         configure<MavenPublishBaseExtension> {
             coordinates(group.toString(), name, version.toString())
             publishToMavenCentral()
-            // Without a key, publishToMavenLocal still works.
-            if (providers.gradleProperty("signingInMemoryKey").isPresent) signAllPublications()
+            // Without a key, publishToMavenLocal still works. The key can be a file or text.
+            val hasKey = listOf("signing.keyId", "signingInMemoryKey").any { providers.gradleProperty(it).isPresent }
+            if (hasKey) signAllPublications()
 
             pom {
                 val projectUrl = property("PROJECT_URL").toString()

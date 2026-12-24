@@ -1,5 +1,7 @@
 package io.github.saifullah.nurani.kinelark
 
+import androidx.compose.runtime.Immutable
+
 /**
  * Settings that stay the same for the whole life of a [KinelarkPlayer].
  *
@@ -13,7 +15,9 @@ package io.github.saifullah.nurani.kinelark
  * @property preferredSubtitleLanguage Language tag of the subtitle to show when a video has it.
  * @property buffer How much video to load ahead.
  * @property cache Keeps downloaded video on disk so replays use no network. Null turns it off.
+ * @property contentType What the player plays, so the system can treat its sound the right way.
  */
+@Immutable
 public data class PlayerConfig(
     val playInBackground: Boolean = false,
     val mixWithOthers: Boolean = false,
@@ -22,10 +26,23 @@ public data class PlayerConfig(
     val preferredSubtitleLanguage: String? = null,
     val buffer: BufferConfig = BufferConfig(),
     val cache: CacheConfig? = null,
+    val contentType: ContentType = ContentType.Movie,
 ) {
     init {
         require(progressIntervalMs > 0) { "progressIntervalMs must be positive, was $progressIntervalMs" }
     }
+}
+
+/** The kind of sound a player makes. */
+public enum class ContentType {
+    /** Films, clips and everything else with a picture. */
+    Movie,
+
+    /** Songs. */
+    Music,
+
+    /** Podcasts and audio books. Playback pauses for spoken directions instead of only getting quieter. */
+    Speech,
 }
 
 /**
@@ -36,6 +53,7 @@ public data class PlayerConfig(
  * @property playbackBufferMs How much must be buffered before playback starts.
  * @property rebufferMs How much must be buffered before playback resumes after running dry.
  */
+@Immutable
 public data class BufferConfig(
     val minBufferMs: Int = 50_000,
     val maxBufferMs: Int = 50_000,
@@ -59,6 +77,7 @@ public data class BufferConfig(
  *
  * @property maxBytes The oldest videos are removed when the cache grows past this.
  */
+@Immutable
 public data class CacheConfig(val maxBytes: Long = 256L * 1024 * 1024) {
     init {
         require(maxBytes > 0) { "maxBytes must be positive, was $maxBytes" }

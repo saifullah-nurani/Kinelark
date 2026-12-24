@@ -34,8 +34,12 @@ class PlayerLogicTest {
         val player = DefaultKinelarkPlayer(config, engine, visibility, StandardTestDispatcher(testScheduler))
         val events = mutableListOf<PlayerEvent>()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { player.events.toList(events) }
-        body(Setup(player, engine, visibility, events))
-        player.release()
+        try {
+            body(Setup(player, engine, visibility, events))
+        } finally {
+            // Its timers would keep a failed test running forever.
+            player.release()
+        }
     }
 
     private val a = VideoSource("a")
@@ -69,6 +73,20 @@ class PlayerLogicTest {
         assertEquals(PlaybackStatus.Ready, it.state.status)
         assertEquals(5_000, it.progress.durationMs)
         assertTrue(PlayerEvent.Loaded(a, 5_000) in it.events)
+    }
+
+    @Test
+    fun lengthIsUnknownUntilTheVideoIsReady() = test {
+        it.player.setSource(a)
+        // The window of a live stream looks like a length as long as nobody knows that it is live.
+        it.engine.positionMs = 590_000
+        it.engine.durationMs = 600_000
+        advanceTimeBy(1_500)
+        assertEquals(0, it.progress.durationMs)
+
+        it.engine.becomeReady(durationMs = 600_000, isLive = true)
+        assertTrue(it.state.isLive)
+        assertEquals(600_000, it.progress.durationMs)
     }
 
     @Test
@@ -115,6 +133,35 @@ class PlayerLogicTest {
         assertFalse(it.state.isSeekable)
         assertTrue(it.state.tracks.audio.isEmpty())
         assertEquals(PlaybackProgress(), it.progress)
+    }
+
+    @Test
+    fun aVideoHasStartedOncePlayedOrMoved() = test {
+        it.player.setPlaylist(listOf(a, b, c.copy(startPositionMs = 7_000)))
+        it.engine.becomeReady()
+        it.engine.listener.onFirstFrame()
+        assertFalse(it.state.hasStarted, "only loaded")
+        it.player.seekTo(0)
+        it.engine.finishSeek(0)
+        assertFalse(it.state.hasStarted, "still at the beginning")
+        it.player.seekTo(5_000)
+        assertFalse(it.state.hasStarted, "the new picture is not there yet")
+        it.engine.finishSeek(5_000)
+        assertTrue(it.state.hasStarted)
+
+        it.player.next()
+        it.player.play()
+        assertFalse(it.state.hasStarted, "the next one still loads")
+        it.engine.becomeReady()
+        it.engine.listener.onIsPlayingChanged(true)
+        it.player.pause()
+        it.engine.listener.onIsPlayingChanged(false)
+        assertTrue(it.state.hasStarted)
+
+        it.player.next()
+        assertTrue(it.state.hasStarted, "begins in the middle")
+        it.player.stop()
+        assertFalse(it.state.hasStarted)
     }
 
     @Test
@@ -213,6 +260,75 @@ class PlayerLogicTest {
         assertFalse(it.engine.loops)
         it.engine.listener.onEnded()
         assertEquals(0, it.state.currentIndex)
+    }
+
+    @Test
+    fun shufflePlaysEverythingOnce() = test {
+        val sources = List(6) { index -> VideoSource("$index") }
+        it.ready(*sources.toTypedArray(), startIndex = 2)
+        it.player.setShuffle(true)
+        assertEquals(sources[2], it.state.currentSource, "the current one keeps playing")
+        assertTrue(it.state.isShuffled && it.state.hasNext && !it.state.hasPrevious)
+        val order = checkNotNull(it.state.playOrder)
+
+        repeat(5) { _ ->
+            it.engine.listener.onEnded()
+            it.engine.becomeReady()
+        }
+        assertEquals(order.map { index -> "$index" }, it.engine.loads())
+        assertFalse(it.state.hasNext)
+        it.engine.listener.onEnded()
+        assertEquals(PlaybackStatus.Ended, it.state.status)
+
+        // Back again on the same way. The first call only starts the current one over.
+        it.player.previous()
+        assertEquals(order[5], it.state.currentIndex)
+        it.player.previous()
+        assertEquals(order[4], it.state.currentIndex)
+        it.player.setShuffle(false)
+        assertNull(it.state.playOrder)
+        assertEquals(order[4] < 5, it.state.hasNext)
+    }
+
+    @Test
+    fun shuffleStartsANewRoundOnRepeatAll() = test {
+        it.ready(a, b, c)
+        it.player.setShuffle(true)
+        it.player.setRepeatMode(RepeatMode.All)
+        val played = MutableList(1) { _ -> it.state.currentIndex }
+        repeat(30) { _ ->
+            it.player.next()
+            played += it.state.currentIndex
+        }
+        assertTrue(played.zipWithNext().none { (first, second) -> first == second }, "twice in a row: $played")
+        assertTrue(played.take(30).chunked(3).all { round -> round.sorted() == listOf(0, 1, 2) }, "not everything once: $played")
+    }
+
+    @Test
+    fun shuffleSurvivesPlaylistChanges() = test {
+        it.player.setShuffle(true)
+        assertTrue(it.state.isShuffled)
+        it.player.addSource(a)
+        it.player.addSource(b)
+        it.player.addSource(c, index = 0)
+        assertEquals(a, it.state.currentSource)
+        assertEquals(listOf(0, 1, 2), it.state.playOrder?.sorted())
+
+        it.player.skipTo(0)
+        assertEquals(c, it.state.currentSource)
+        assertTrue(it.state.hasPrevious && it.state.hasNext)
+        it.player.next()
+        assertEquals(b, it.state.currentSource, "the one that has not played yet")
+
+        // The last one of the order goes away, so the player stays on the new last one.
+        it.player.removeSource(2)
+        assertEquals(c, it.state.currentSource)
+        assertFalse(it.state.hasNext)
+        it.player.setPlaylist(listOf(a, b, c), startIndex = 1)
+        assertEquals(1, it.state.playOrder?.first())
+        it.player.setPlaylist(emptyList())
+        assertTrue(it.state.isShuffled)
+        assertFalse(it.state.hasNext || it.state.hasPrevious)
     }
 
     @Test

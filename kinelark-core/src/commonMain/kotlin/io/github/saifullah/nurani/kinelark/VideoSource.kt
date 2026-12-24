@@ -1,5 +1,7 @@
 package io.github.saifullah.nurani.kinelark
 
+import androidx.compose.runtime.Immutable
+
 /**
  * One video to play.
  *
@@ -13,7 +15,10 @@ package io.github.saifullah.nurani.kinelark
  * @property drm How to get a licence for protected content, or null for clear content.
  * @property metadata Title and artwork for the lock screen and the media notification.
  * @property startPositionMs Where playback starts, in milliseconds.
+ * @property chapters The named parts of the video, for the seek bar and the menu. The player does not read
+ * them from the file.
  */
+@Immutable
 public data class VideoSource(
     val uri: String,
     val type: SourceType = SourceType.Auto,
@@ -22,7 +27,20 @@ public data class VideoSource(
     val drm: DrmConfig? = null,
     val metadata: VideoMetadata = VideoMetadata(),
     val startPositionMs: Long = 0L,
-)
+    val chapters: List<Chapter> = emptyList(),
+) {
+    /** The chapter that contains [positionMs], or null before the first one. */
+    public fun chapterAt(positionMs: Long): Chapter? =
+        chapters.filter { it.startMs <= positionMs }.maxByOrNull { it.startMs }
+}
+
+/**
+ * A named part of a video. It ends where the next one starts.
+ *
+ * @property startMs Where it starts, in milliseconds.
+ */
+@Immutable
+public data class Chapter(val startMs: Long, val title: String)
 
 /** The streaming format of a [VideoSource]. */
 public enum class SourceType {
@@ -40,6 +58,7 @@ public enum class SourceType {
 }
 
 /** Title and artwork shown by the system while the video plays in the background. */
+@Immutable
 public data class VideoMetadata(
     val title: String? = null,
     val artist: String? = null,
@@ -54,6 +73,7 @@ public data class VideoMetadata(
  * @property label Name shown to the viewer. Falls back to [language].
  * @property isDefault Show this subtitle as soon as the video loads.
  */
+@Immutable
 public data class SubtitleSource(
     val uri: String,
     val language: String? = null,
@@ -62,6 +82,7 @@ public data class SubtitleSource(
 )
 
 /** How to unlock protected content. */
+@Immutable
 public sealed interface DrmConfig {
 
     /** Google Widevine. Android only. */

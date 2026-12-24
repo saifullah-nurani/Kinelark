@@ -1,5 +1,6 @@
 package io.github.saifullah.nurani.kinelark
 
+import androidx.compose.runtime.Stable
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -16,6 +17,7 @@ import kotlinx.coroutines.flow.StateFlow
  *
  * Use it from the main thread only. Call [release] when you are done; calls after that do nothing.
  */
+@Stable
 public interface KinelarkPlayer {
 
     /** The settings this player was created with. */
@@ -99,6 +101,12 @@ public interface KinelarkPlayer {
 
     /** What to do when a video ends. */
     public fun setRepeatMode(mode: RepeatMode)
+
+    /**
+     * Plays the playlist in random order. The current video keeps playing, and every other one follows
+     * once. The playlist itself does not change.
+     */
+    public fun setShuffle(enabled: Boolean)
 
     /** Chooses the video quality. A fixed choice becomes a height limit for the next playlist item. */
     public fun setQuality(quality: VideoQuality)

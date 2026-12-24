@@ -2,11 +2,15 @@
 
 package io.github.saifullah.nurani.kinelark.internal
 
+import io.github.saifullah.nurani.kinelark.ContentType
+import io.github.saifullah.nurani.kinelark.PlayerConfig
 import kotlinx.cinterop.ExperimentalForeignApi
 import platform.AVFAudio.AVAudioSession
 import platform.AVFAudio.AVAudioSessionCategoryOptionMixWithOthers
 import platform.AVFAudio.AVAudioSessionCategoryPlayback
+import platform.AVFAudio.AVAudioSessionModeDefault
 import platform.AVFAudio.AVAudioSessionModeMoviePlayback
+import platform.AVFAudio.AVAudioSessionModeSpokenAudio
 import platform.AVFAudio.AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation
 import platform.AVFAudio.setActive
 
@@ -15,13 +19,17 @@ internal object AudioSession {
 
     private val users = mutableSetOf<Any>()
 
-    fun activate(user: Any, mixWithOthers: Boolean) {
+    fun activate(user: Any, config: PlayerConfig) {
         users += user
         val session = AVAudioSession.sharedInstance()
         session.setCategory(
             AVAudioSessionCategoryPlayback,
-            mode = AVAudioSessionModeMoviePlayback,
-            options = if (mixWithOthers) AVAudioSessionCategoryOptionMixWithOthers else 0u,
+            mode = when (config.contentType) {
+                ContentType.Movie -> AVAudioSessionModeMoviePlayback
+                ContentType.Music -> AVAudioSessionModeDefault
+                ContentType.Speech -> AVAudioSessionModeSpokenAudio
+            },
+            options = if (config.mixWithOthers) AVAudioSessionCategoryOptionMixWithOthers else 0u,
             error = null,
         )
         session.setActive(true, error = null)

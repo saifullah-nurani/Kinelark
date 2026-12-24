@@ -1,5 +1,7 @@
 package io.github.saifullah.nurani.kinelark
 
+import androidx.compose.runtime.Immutable
+
 /** What the player is doing with the current video. */
 public enum class PlaybackStatus {
     /** Nothing is loaded. */
@@ -34,6 +36,7 @@ public enum class RepeatMode {
 }
 
 /** Display size of the video in pixels, after rotation and pixel shape are applied. */
+@Immutable
 public data class VideoSize(val width: Int, val height: Int) {
     /** Width divided by height. */
     public val aspectRatio: Float get() = if (height == 0) 0f else width.toFloat() / height
@@ -48,8 +51,13 @@ public data class VideoSize(val width: Int, val height: Int) {
  * @property currentIndex Position of the current video in [playlist], or -1 when it is empty.
  * @property isLive The current video is a live stream.
  * @property isSeekable The current video accepts [KinelarkPlayer.seekTo].
- * @property hasRenderedFirstFrame A frame of the current video is on screen, so a poster can go away.
+ * @property hasRenderedFirstFrame A frame of the current video is on screen.
+ * @property playOrder The order in which the playlist plays while shuffle is on, as indices of [playlist].
+ * Null while shuffle is off.
+ * @property hasStarted The current video has played, or it is no longer at its beginning. Until then a poster looks
+ * better than the picture, because many films begin with a black one.
  */
+@Immutable
 public data class PlayerState(
     val status: PlaybackStatus = PlaybackStatus.Idle,
     val playWhenReady: Boolean = false,
@@ -66,17 +74,28 @@ public data class PlayerState(
     val repeatMode: RepeatMode = RepeatMode.Off,
     val tracks: Tracks = Tracks(),
     val error: PlayerError? = null,
+    val playOrder: List<Int>? = null,
+    val hasStarted: Boolean = false,
 ) {
     /** The current video, or null when the playlist is empty. */
     public val currentSource: VideoSource? get() = playlist.getOrNull(currentIndex)
 
+    /** The playlist plays in random order. See [KinelarkPlayer.setShuffle]. */
+    public val isShuffled: Boolean get() = playOrder != null
+
     /** [KinelarkPlayer.next] would change the video. */
     public val hasNext: Boolean
-        get() = currentIndex < playlist.lastIndex || (repeatMode == RepeatMode.All && playlist.size > 1)
+        get() = placeInOrder < playlist.lastIndex || (repeatMode == RepeatMode.All && playlist.size > 1)
 
     /** There is a video before the current one. */
     public val hasPrevious: Boolean
-        get() = currentIndex > 0 || (repeatMode == RepeatMode.All && playlist.size > 1)
+        get() = placeInOrder > 0 || (repeatMode == RepeatMode.All && playlist.size > 1)
+
+    /** How many videos play before the current one. */
+    internal val placeInOrder: Int get() = playOrder?.indexOf(currentIndex) ?: currentIndex
+
+    /** The index in [playlist] of the video at [place]. */
+    internal fun indexAt(place: Int): Int = playOrder?.get(place) ?: place
 }
 
 /**
@@ -88,6 +107,7 @@ public data class PlayerState(
  * @property durationMs Length of the video, or 0 while unknown. For live streams it is the length of
  * the window that can still be played.
  */
+@Immutable
 public data class PlaybackProgress(
     val positionMs: Long = 0L,
     val bufferedMs: Long = 0L,
@@ -99,6 +119,7 @@ public data class PlaybackProgress(
 }
 
 /** The tracks of the current video and which of them are in use. */
+@Immutable
 public data class Tracks(
     val video: List<VideoTrack> = emptyList(),
     val audio: List<AudioTrack> = emptyList(),
@@ -109,6 +130,7 @@ public data class Tracks(
 )
 
 /** One quality level of the video. */
+@Immutable
 public data class VideoTrack(
     val id: String,
     val width: Int?,
@@ -129,6 +151,7 @@ public data class VideoTrack(
 }
 
 /** One audio track. */
+@Immutable
 public data class AudioTrack(
     val id: String,
     val language: String? = null,
@@ -136,6 +159,7 @@ public data class AudioTrack(
 )
 
 /** One subtitle track. [isExternal] is true when it came from [VideoSource.subtitles]. */
+@Immutable
 public data class SubtitleTrack(
     val id: String,
     val language: String? = null,
@@ -144,6 +168,7 @@ public data class SubtitleTrack(
 )
 
 /** Which quality level to play. */
+@Immutable
 public sealed interface VideoQuality {
     /** Adapt to the network speed. */
     public data object Auto : VideoQuality
@@ -191,6 +216,7 @@ public enum class PlayerErrorCode {
  * @property message Technical description for logs. It is not translated.
  * @property httpStatus Status code when [code] is [PlayerErrorCode.HttpStatus].
  */
+@Immutable
 public data class PlayerError(
     val code: PlayerErrorCode,
     val message: String,
@@ -198,6 +224,7 @@ public data class PlayerError(
 )
 
 /** Things that happen once, for analytics or one-time reactions. */
+@Immutable
 public sealed interface PlayerEvent {
     /** The video can play. Sent once for each loaded video. */
     public data class Loaded(val source: VideoSource, val durationMs: Long) : PlayerEvent

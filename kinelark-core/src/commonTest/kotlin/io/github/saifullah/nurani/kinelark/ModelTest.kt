@@ -26,6 +26,17 @@ class ModelTest {
     }
 
     @Test
+    fun chapterAtAPosition() {
+        // The order does not matter.
+        val source = VideoSource("a.mp4", chapters = listOf(Chapter(60_000, "Two"), Chapter(5_000, "One")))
+        assertEquals(null, source.chapterAt(4_999))
+        assertEquals("One", source.chapterAt(5_000)?.title)
+        assertEquals("One", source.chapterAt(59_999)?.title)
+        assertEquals("Two", source.chapterAt(900_000)?.title)
+        assertEquals(null, VideoSource("b.mp4").chapterAt(0))
+    }
+
+    @Test
     fun fractions() {
         assertEquals(0f, PlaybackProgress(500, 0, 0).fraction)
         assertEquals(0.5f, PlaybackProgress(500, 0, 1_000).fraction)

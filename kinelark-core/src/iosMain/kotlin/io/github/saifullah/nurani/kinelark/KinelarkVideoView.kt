@@ -15,7 +15,16 @@ import platform.AVFoundation.AVPlayerLayer
 import platform.CoreGraphics.CGRectZero
 import platform.UIKit.UIColor
 import platform.UIKit.UIView
+import platform.UIKit.UIViewAnimationOptionCurveLinear
 import platform.UIKit.UIViewMeta
+import platform.UIKit.snapshotViewAfterScreenUpdates
+import platform.darwin.DISPATCH_TIME_NOW
+import platform.darwin.dispatch_after
+import platform.darwin.dispatch_get_main_queue
+import platform.darwin.dispatch_time
+
+/** How long the floating window flies until it covers the view it comes back to. */
+private const val LANDING_NANOS = 300_000_000L
 
 /**
  * Shows the picture of a [KinelarkPlayer], without any controls. Compose apps can use `VideoSurface`
@@ -32,6 +41,19 @@ public class KinelarkVideoView : UIView(frame = CGRectZero.readValue()) {
     private val readyObserver = PropertyObserver(playerLayer, listOf("readyForDisplay")) { reportFirstFrame() }
 
     private var pictureInPicture: PictureInPicture? = null
+
+    /** Lies above everything that iOS draws into the layer while the video is in the floating window. */
+    internal val cover: UIView = UIView(frame = CGRectZero.readValue())
+
+    /** The floating window has taken the picture out of this view. */
+    private var isPictureAway: Boolean = false
+        set(value) {
+            field = value
+            updateCover()
+        }
+
+    /** The floating window flies back to this view. */
+    private var isReturning: Boolean = false
 
     /** The player to show. Set it to null when the view is no longer needed. */
     public var player: KinelarkPlayer? = null
@@ -73,6 +95,16 @@ public class KinelarkVideoView : UIView(frame = CGRectZero.readValue()) {
     /** Called when the user asks to go back from the floating window to the app. */
     public var onPictureInPictureRestore: (() -> Unit)? = null
 
+    /**
+     * While the video is in the floating window, iOS shows a symbol and a short text in this view. With false
+     * the view is black instead, so you can put something of your own there.
+     */
+    public var showsPictureInPicturePlaceholder: Boolean = true
+        set(value) {
+            field = value
+            updateCover()
+        }
+
     /** Open the floating window when the user leaves the app while the video plays. */
     public var startsPictureInPictureAutomatically: Boolean = false
         set(value) {
@@ -95,13 +127,17 @@ public class KinelarkVideoView : UIView(frame = CGRectZero.readValue()) {
         return pictureInPicture ?: PictureInPicture(
             layer = playerLayer,
             onChange = ::onPictureInPictureChanged,
-            onRestore = { onPictureInPictureRestore?.invoke() },
+            onOpened = { isPictureAway = true },
+            onRestore = ::onPictureInPictureReturns,
         ).also { pictureInPicture = it }
     }
 
-    private fun onPictureInPictureChanged(isActive: Boolean) {
+    internal fun onPictureInPictureChanged(isActive: Boolean) {
         if (isPictureInPictureActive == isActive) return
         isPictureInPictureActive = isActive
+        isReturning = false
+        if (isActive) holdPicture() else isPictureAway = false
+        cover.hidden = !isActive
         player?.avEngine?.isInPictureInPicture = isActive
         onPictureInPictureChange?.invoke(isActive)
     }
@@ -109,6 +145,45 @@ public class KinelarkVideoView : UIView(frame = CGRectZero.readValue()) {
     init {
         backgroundColor = UIColor.blackColor
         clipsToBounds = true
+        cover.layer.zPosition = 1.0
+        cover.hidden = true
+        addSubview(cover)
+    }
+
+    private fun updateCover() {
+        val hidesPlaceholder = isPictureAway && !showsPictureInPicturePlaceholder
+        cover.backgroundColor = if (hidesPlaceholder) UIColor.blackColor else UIColor.clearColor
+    }
+
+    override fun layoutSubviews() {
+        super.layoutSubviews()
+        cover.setFrame(bounds)
+        // iOS adds its placeholder to the layer in the moment when the picture moves to the window. A cover
+        // that comes earlier would hide the picture, and a later one would let the placeholder flash up.
+        if (isPictureInPictureActive && !isReturning) isPictureAway = true
+    }
+
+    /** The picture can leave a moment before the window is on screen. A still one fills this gap. */
+    private fun holdPicture() {
+        if (window == null) return
+        val still = snapshotViewAfterScreenUpdates(false) ?: return
+        cover.addSubview(still)
+        animateWithDuration(
+            duration = 0.2,
+            delay = 0.2,
+            options = UIViewAnimationOptionCurveLinear,
+            animations = { still.alpha = 0.0 },
+            completion = { still.removeFromSuperview() },
+        )
+    }
+
+    private fun onPictureInPictureReturns() {
+        isReturning = true
+        onPictureInPictureRestore?.invoke()
+        // A cover that stays until the window is gone would be seen for a moment.
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, LANDING_NANOS), dispatch_get_main_queue()) {
+            if (isReturning) isPictureAway = false
+        }
     }
 
     private fun reportFirstFrame() {

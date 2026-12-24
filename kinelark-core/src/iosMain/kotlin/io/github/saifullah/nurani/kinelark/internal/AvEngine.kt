@@ -160,6 +160,10 @@ internal class AvEngine(private val config: PlayerConfig) : PlayerEngine {
         /** Set until the first seek, which can only happen once the item is ready. */
         var startPositionMs = source.startPositionMs
         var isPrepared = false
+
+        /** The view shows a frame. Until [isAtStart] it is the one at 0, wherever the video should start. */
+        var hasFrame = false
+        var isAtStart = false
         var hasEnded = false
         var isSeeking = false
         var seekCount = 0
@@ -301,7 +305,7 @@ internal class AvEngine(private val config: PlayerConfig) : PlayerEngine {
         update()
     }
 
-    private fun activateAudio() = AudioSession.activate(this, config.mixWithOthers)
+    private fun activateAudio() = AudioSession.activate(this, config)
 
     /** Starting before the item is ready would play from 0 instead of the start position. */
     private fun startIfPossible() {
@@ -343,6 +347,8 @@ internal class AvEngine(private val config: PlayerConfig) : PlayerEngine {
                 // A newer seek replaces this one and reports for both.
                 if (current !== target || target.seekCount != number) return@onMain
                 target.isSeeking = false
+                target.isAtStart = true
+                reportFirstFrame(target)
                 startIfPossible()
                 update()
                 onDone()
@@ -416,7 +422,15 @@ internal class AvEngine(private val config: PlayerConfig) : PlayerEngine {
     // region State
 
     /** Called by the view when the first picture is on screen. */
-    fun onFirstFrame() = listener.onFirstFrame()
+    fun onFirstFrame() {
+        val current = current ?: return
+        current.hasFrame = true
+        reportFirstFrame(current)
+    }
+
+    private fun reportFirstFrame(target: Loaded) {
+        if (target.hasFrame && target.isAtStart) listener.onFirstFrame()
+    }
 
     /** Compares the player with what was last reported and tells the listener about changes. */
     private fun update() {
@@ -466,6 +480,8 @@ internal class AvEngine(private val config: PlayerConfig) : PlayerEngine {
                 if (seekWasRequested) listener.onSeekCompleted()
             }
         } else {
+            target.isAtStart = true
+            reportFirstFrame(target)
             startIfPossible()
             update()
         }

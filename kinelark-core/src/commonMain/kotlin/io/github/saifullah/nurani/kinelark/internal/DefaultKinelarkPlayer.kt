@@ -108,10 +108,12 @@ internal class DefaultKinelarkPlayer(
         resumeOnForeground = false
         if (sources.isEmpty()) {
             unload()
-            _state.update { it.copy(playlist = emptyList(), currentIndex = -1) }
+            _state.update { it.copy(playlist = emptyList(), currentIndex = -1, playOrder = it.playOrder?.let { emptyList() }) }
             onPlaylistChanged()
         } else {
-            _state.update { it.copy(playlist = sources.toList()) }
+            _state.update {
+                it.copy(playlist = sources.toList(), playOrder = it.playOrder?.let { shuffledOrder(sources.size, startIndex) })
+            }
             goTo(startIndex)
         }
     }
@@ -124,12 +126,13 @@ internal class DefaultKinelarkPlayer(
             throw IndexOutOfBoundsException("index $at is not in 0..${current.playlist.size}")
         }
         val playlist = current.playlist.toMutableList().apply { add(at, source) }
+        val order = current.playOrder?.withAdded(at, current.currentIndex)
         if (current.playlist.isEmpty()) {
-            _state.update { it.copy(playlist = playlist) }
+            _state.update { it.copy(playlist = playlist, playOrder = order) }
             goTo(0)
         } else {
             val newIndex = if (at <= current.currentIndex) current.currentIndex + 1 else current.currentIndex
-            _state.update { it.copy(playlist = playlist, currentIndex = newIndex) }
+            _state.update { it.copy(playlist = playlist, currentIndex = newIndex, playOrder = order) }
             onPlaylistChanged()
         }
     }
@@ -139,19 +142,20 @@ internal class DefaultKinelarkPlayer(
         val current = _state.value
         requireIndex(index)
         val playlist = current.playlist.toMutableList().apply { removeAt(index) }
+        val order = current.playOrder?.withRemoved(index)
         when {
             playlist.isEmpty() -> setPlaylist(emptyList())
 
             index == current.currentIndex -> {
-                val wasLast = index > playlist.lastIndex
-                if (wasLast) pause()
-                _state.update { it.copy(playlist = playlist) }
-                goTo(index.coerceAtMost(playlist.lastIndex))
+                val place = current.placeInOrder
+                if (place > playlist.lastIndex) pause()
+                _state.update { it.copy(playlist = playlist, playOrder = order) }
+                goTo(_state.value.indexAt(place.coerceAtMost(playlist.lastIndex)))
             }
 
             else -> {
                 val newIndex = if (index < current.currentIndex) current.currentIndex - 1 else current.currentIndex
-                _state.update { it.copy(playlist = playlist, currentIndex = newIndex) }
+                _state.update { it.copy(playlist = playlist, currentIndex = newIndex, playOrder = order) }
                 onPlaylistChanged()
             }
         }
@@ -163,39 +167,37 @@ internal class DefaultKinelarkPlayer(
         requireIndex(toIndex)
         if (fromIndex == toIndex) return
         _state.update { current ->
-            val playlist = current.playlist.toMutableList().apply { add(toIndex, removeAt(fromIndex)) }
-            val newIndex = when (val index = current.currentIndex) {
-                fromIndex -> toIndex
-                in (fromIndex + 1)..toIndex -> index - 1
-                in toIndex until fromIndex -> index + 1
-                else -> index
-            }
-            current.copy(playlist = playlist, currentIndex = newIndex)
+            current.copy(
+                playlist = current.playlist.toMutableList().apply { add(toIndex, removeAt(fromIndex)) },
+                currentIndex = movedIndex(current.currentIndex, fromIndex, toIndex),
+                playOrder = current.playOrder?.withMoved(fromIndex, toIndex),
+            )
         }
         onPlaylistChanged()
     }
 
     override fun next() {
         if (isReleased) return
-        nextIndex()?.let(::goTo)
+        goToNext()
     }
 
     override fun previous() {
         if (isReleased) return
         val current = _state.value
         if (current.currentSource == null) return
-        val target = when {
+        val place = when {
             currentPositionMs > RESTART_THRESHOLD_MS && current.isSeekable -> null
-            current.currentIndex > 0 -> current.currentIndex - 1
+            current.placeInOrder > 0 -> current.placeInOrder - 1
             current.hasPrevious -> current.playlist.lastIndex
             else -> null
         }
-        if (target == null) seekTo(0) else goTo(target)
+        if (place == null) seekTo(0) else goTo(current.indexAt(place))
     }
 
     override fun skipTo(index: Int) {
         if (isReleased) return
         requireIndex(index)
+        _state.update { it.copy(playOrder = it.playOrder?.withChosen(index, it.currentIndex)) }
         goTo(index)
     }
 
@@ -204,13 +206,18 @@ internal class DefaultKinelarkPlayer(
         if (index !in 0 until size) throw IndexOutOfBoundsException("index $index is not in a playlist of $size")
     }
 
-    private fun nextIndex(): Int? {
+    /** Returns false at the end of the playlist. */
+    private fun goToNext(): Boolean {
         val current = _state.value
-        return when {
-            !current.hasNext -> null
-            current.currentIndex < current.playlist.lastIndex -> current.currentIndex + 1
-            else -> 0
+        if (!current.hasNext) return false
+        val place = current.placeInOrder
+        if (place < current.playlist.lastIndex) {
+            goTo(current.indexAt(place + 1))
+        } else {
+            _state.update { it.copy(playOrder = it.playOrder?.let { _ -> nextRound(it.playlist.size, it.currentIndex) }) }
+            goTo(_state.value.indexAt(0))
         }
+        return true
     }
 
     private fun goTo(index: Int) {
@@ -337,6 +344,12 @@ internal class DefaultKinelarkPlayer(
         onPlaylistChanged()
     }
 
+    override fun setShuffle(enabled: Boolean) {
+        if (isReleased || _state.value.isShuffled == enabled) return
+        _state.update { it.copy(playOrder = if (enabled) shuffledOrder(it.playlist.size, first = it.currentIndex) else null) }
+        onPlaylistChanged()
+    }
+
     override fun release() {
         if (isReleased) return
         isReleased = true
@@ -355,6 +368,7 @@ internal class DefaultKinelarkPlayer(
         _state.update {
             it.copy(
                 status = PlaybackStatus.Loading,
+                hasStarted = startPositionMs > 0,
                 tracks = Tracks(quality = it.tracks.quality, subtitles = source.externalSubtitles()),
             )
         }
@@ -392,6 +406,7 @@ internal class DefaultKinelarkPlayer(
                 isLive = false,
                 isSeekable = false,
                 hasRenderedFirstFrame = false,
+                hasStarted = false,
                 tracks = Tracks(quality = it.tracks.quality),
                 error = null,
             )
@@ -533,11 +548,7 @@ internal class DefaultKinelarkPlayer(
         if (isReleased || !_state.value.isLoaded) return
         val source = _state.value.currentSource ?: return
         _events.tryEmit(PlayerEvent.Finished(source))
-        val next = nextIndex()
-        if (next != null) {
-            goTo(next)
-            return
-        }
+        if (goToNext()) return
         pendingSeekMs = null
         _state.update { it.copy(status = PlaybackStatus.Ended, isPlaying = false) }
         _progress.update {
@@ -556,7 +567,7 @@ internal class DefaultKinelarkPlayer(
 
     override fun onIsPlayingChanged(isPlaying: Boolean) {
         if (isReleased || (isPlaying && !_state.value.isLoaded)) return
-        _state.update { it.copy(isPlaying = isPlaying) }
+        _state.update { it.copy(isPlaying = isPlaying, hasStarted = it.hasStarted || isPlaying) }
         updateProgress()
         updateJobs()
     }
@@ -624,6 +635,7 @@ internal class DefaultKinelarkPlayer(
     override fun onSeekCompleted() {
         if (isReleased || pendingSeekMs == null) return
         pendingSeekMs = null
+        if (currentPositionMs > 0) _state.update { it.copy(hasStarted = true) }
         updateProgress()
         updateExternalCues()
         _events.tryEmit(PlayerEvent.SeekCompleted(currentPositionMs))
@@ -656,7 +668,8 @@ internal class DefaultKinelarkPlayer(
     private fun updateProgress() {
         if (!_state.value.isLoaded) return
         val position = currentPositionMs
-        val duration = engine.durationMs.coerceAtLeast(0)
+        // Until the video is ready, nobody knows whether this is its length or the window of a live stream.
+        val duration = if (_state.value.status == PlaybackStatus.Loading) 0L else engine.durationMs.coerceAtLeast(0)
         _progress.value = PlaybackProgress(
             positionMs = position,
             bufferedMs = limitToDuration(engine.bufferedMs, duration).coerceAtLeast(position),

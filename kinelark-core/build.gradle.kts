@@ -50,6 +50,9 @@ kotlin {
 
         commonMain.dependencies {
             api(libs.kotlinx.coroutines.core)
+            // Only the @Stable and @Immutable annotations, 9 kB and no Compose runtime. With them, screens
+            // that take a PlayerState or a VideoSource are skipped when the new one is equal.
+            implementation(libs.compose.runtimeAnnotation)
         }
         commonTest.dependencies {
             implementation(libs.kotlin.test)
@@ -78,5 +81,5 @@ tasks.withType<org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeSimu
     environment("SIMCTL_CHILD_KINELARK_TEST_MEDIA", file("testmedia/media").absolutePath)
     // Audio only works in a booted simulator, so boot one first: xcrun simctl boot "iPhone 17"
     standalone.set(false)
-    device.set("booted")
+    device.set(providers.gradleProperty("iosSimulator").orElse("booted"))
 }

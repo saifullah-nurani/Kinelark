@@ -5,6 +5,7 @@ package io.github.saifullah.nurani.kinelark
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Color
+import android.graphics.Rect
 import android.view.SurfaceView
 import android.view.TextureView
 import android.view.View
@@ -57,6 +58,12 @@ public class KinelarkVideoView(
             field = value
             requestLayout()
         }
+
+    /**
+     * The visible part of the picture in the window, without the black bars around it, or null when nothing
+     * of it is visible. `PictureInPictureParams.Builder.setSourceRectHint` wants exactly this.
+     */
+    public fun getVisibleVideoBounds(): Rect? = Rect().takeIf { surface.getGlobalVisibleRect(it) }
 
     init {
         setBackgroundColor(Color.BLACK)

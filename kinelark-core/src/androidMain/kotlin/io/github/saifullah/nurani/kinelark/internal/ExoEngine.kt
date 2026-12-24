@@ -22,6 +22,7 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import io.github.saifullah.nurani.kinelark.AudioTrack
+import io.github.saifullah.nurani.kinelark.ContentType
 import io.github.saifullah.nurani.kinelark.DrmConfig
 import io.github.saifullah.nurani.kinelark.PlayerConfig
 import io.github.saifullah.nurani.kinelark.PlayerError
@@ -64,7 +65,13 @@ internal class ExoEngine(context: Context, config: PlayerConfig) : PlayerEngine 
         .setAudioAttributes(
             AudioAttributes.Builder()
                 .setUsage(C.USAGE_MEDIA)
-                .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                .setContentType(
+                    when (config.contentType) {
+                        ContentType.Movie -> C.AUDIO_CONTENT_TYPE_MOVIE
+                        ContentType.Music -> C.AUDIO_CONTENT_TYPE_MUSIC
+                        ContentType.Speech -> C.AUDIO_CONTENT_TYPE_SPEECH
+                    },
+                )
                 .build(),
             /* handleAudioFocus = */ !config.mixWithOthers,
         )

@@ -36,8 +36,8 @@ subprojects {
                 name.set(project.name)
                 description.set(
                     when (project.name) {
-                        "kinelark-core" -> "Video player for Kotlin Multiplatform on Android and iOS"
-                        else -> "Compose Multiplatform views and controls for the Kinelark video player"
+                        "kinelark-core" -> "Video and audio player for Kotlin Multiplatform on Android and iOS"
+                        else -> "Compose Multiplatform views and controls for the Kinelark video and audio player"
                     },
                 )
                 url.set(projectUrl)

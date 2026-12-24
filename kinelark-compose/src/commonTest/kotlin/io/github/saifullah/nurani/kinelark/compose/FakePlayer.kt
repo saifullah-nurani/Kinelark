@@ -44,6 +44,7 @@ internal class FakePlayer(initial: PlayerState = playing()) : KinelarkPlayer {
     override fun selectSubtitle(id: String?) = state.update { it.copy(tracks = it.tracks.copy(selectedSubtitleId = id)) }
     override fun setVolume(volume: Float) = state.update { it.copy(volume = volume) }
     override fun setRepeatMode(mode: RepeatMode) = state.update { it.copy(repeatMode = mode) }
+    override fun setShuffle(enabled: Boolean) = state.update { it.copy(playOrder = if (enabled) it.playlist.indices.toList() else null) }
 
     override fun seekTo(positionMs: Long) {
         calls += "seekTo $positionMs"
@@ -78,6 +79,7 @@ internal class FakePlayer(initial: PlayerState = playing()) : KinelarkPlayer {
             currentIndex = 0,
             isSeekable = true,
             hasRenderedFirstFrame = true,
+            hasStarted = true,
         )
 
         fun paused() = playing().copy(playWhenReady = false, isPlaying = false)

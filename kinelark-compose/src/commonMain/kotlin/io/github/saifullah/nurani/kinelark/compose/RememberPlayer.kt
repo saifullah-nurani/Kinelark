@@ -18,8 +18,8 @@ import io.github.saifullah.nurani.kinelark.PlayerConfig
  * }
  * ```
  *
- * When Android recreates the activity, the new player continues where the old one was, as long as
- * [setup] sets the same playlist. To keep one player across screens, create it yourself with
+ * When Android recreates the activity or [config] changes, the new player continues where the old one was,
+ * as long as [setup] sets the same playlist. To keep one player across screens, create it yourself with
  * `KinelarkPlayer()`, for example in a view model.
  *
  * @param setup Runs once on the new player.
@@ -29,7 +29,7 @@ public fun rememberKinelarkPlayer(
     config: PlayerConfig = PlayerConfig(),
     setup: KinelarkPlayer.() -> Unit = {},
 ): KinelarkPlayer {
-    val saved = rememberSaveable(config, saver = SavedPlayback.Saver) { SavedPlayback() }
+    val saved = rememberSaveable(saver = SavedPlayback.Saver) { SavedPlayback() }
     return remember(config) {
         val player = KinelarkPlayer(config).apply(setup)
         saved.restoreTo(player)
@@ -43,7 +43,7 @@ private class PlayerHolder(val player: KinelarkPlayer) : RememberObserver {
     override fun onAbandoned() = player.release()
 }
 
-/** Remembers the place in the playlist while the activity is recreated. */
+/** Remembers the place in the playlist while the activity is recreated or the player is replaced. */
 internal class SavedPlayback(private var place: Place? = null) {
 
     data class Place(val index: Int, val positionMs: Long, val playWhenReady: Boolean)
@@ -51,10 +51,13 @@ internal class SavedPlayback(private var place: Place? = null) {
     private var player: KinelarkPlayer? = null
 
     fun restoreTo(player: KinelarkPlayer) {
-        this.player = player
-        val place = place ?: return
-        this.place = null
         val state = player.state.value
+        val old = this.player
+        // The app may have changed the playlist together with the config.
+        val place = if (old == null) place else current().takeIf { old.state.value.playlist == state.playlist }
+        this.player = player
+        this.place = null
+        if (place == null) return
         if (place.index !in state.playlist.indices) return
         if (place.index != state.currentIndex) player.skipTo(place.index)
         if (place.positionMs > 0) player.seekTo(place.positionMs)

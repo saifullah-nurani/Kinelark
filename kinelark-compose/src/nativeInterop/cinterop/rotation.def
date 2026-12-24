@@ -21,3 +21,19 @@ static void kinelarkTurnScreen(UIWindowScene *scene, UIInterfaceOrientationMask 
                                    errorHandler:nil];
 #pragma clang diagnostic pop
 }
+
+// The space beside the window buttons, which iPadOS 26 puts into a corner of the app. Also looked up by name.
+static UIEdgeInsets kinelarkTopBarInsets(UIView *view) {
+#if __IPHONE_OS_VERSION_MAX_ALLOWED >= 260000
+    Class region = NSClassFromString(@"UIViewLayoutRegion");
+    if (region != nil) {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunguarded-availability"
+#pragma clang diagnostic ignored "-Wunguarded-availability-new"
+        return [view edgeInsetsForLayoutRegion:
+            [region safeAreaLayoutRegionWithCornerAdaptation:UIViewLayoutRegionAdaptivityAxisHorizontal]];
+#pragma clang diagnostic pop
+    }
+#endif
+    return view.safeAreaInsets;
+}

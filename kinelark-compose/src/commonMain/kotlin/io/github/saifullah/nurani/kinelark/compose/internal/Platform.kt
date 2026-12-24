@@ -31,9 +31,16 @@ internal expect fun FullscreenHost(
     content: @Composable () -> Unit,
 )
 
+/** Runs [onBack] for the back button or gesture of Android, before anything that was there earlier. */
+@Composable
+internal expect fun BackHandler(onBack: () -> Unit)
+
 /** Connects [state] to the picture-in-picture of the platform. */
 @Composable
 internal expect fun PictureInPictureEffect(player: KinelarkPlayer, state: VideoViewState)
 
 /** Android puts the whole activity into the floating window, iOS only the video. */
 internal expect val isWholeScreenInPictureInPicture: Boolean
+
+/** On iOS the fullscreen view fades in, so the app is still visible below it for a moment. */
+internal expect val fadesIntoFullscreen: Boolean

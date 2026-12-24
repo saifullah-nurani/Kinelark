@@ -1,9 +1,11 @@
 package io.github.saifullah.nurani.kinelark.compose
 
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -17,6 +19,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
@@ -43,13 +47,14 @@ public fun SubtitleView(
     modifier: Modifier = Modifier,
     style: SubtitleStyle = SubtitleStyle(),
 ) {
-    SubtitleView(player, modifier, style, isRaised = false)
+    SubtitleView(player, modifier, style, controlsHeight = 0.dp)
 }
 
-/** @param isRaised Leaves room for the controls below. */
+/** @param controlsHeight Room for the controls below. */
 @Composable
-internal fun SubtitleView(player: KinelarkPlayer, modifier: Modifier, style: SubtitleStyle, isRaised: Boolean) {
+internal fun SubtitleView(player: KinelarkPlayer, modifier: Modifier, style: SubtitleStyle, controlsHeight: Dp) {
     val lines by player.cues.collectAsState()
+    val bottom = animateDpAsState(controlsHeight.coerceAtLeast(12.dp), label = "subtitles")
     if (lines.isEmpty()) return
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val fontSize = if (style.fontSize.isSpecified) style.fontSize else (maxWidth.value / 28).coerceIn(13f, 26f).sp
@@ -57,7 +62,7 @@ internal fun SubtitleView(player: KinelarkPlayer, modifier: Modifier, style: Sub
             Modifier
                 .align(Alignment.BottomCenter)
                 .padding(horizontal = 16.dp)
-                .padding(bottom = if (isRaised) 64.dp else 12.dp),
+                .offset { IntOffset(0, -bottom.value.roundToPx()) },
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             for (line in lines) {

@@ -2,12 +2,14 @@
 
 package io.github.saifullah.nurani.kinelark.compose
 
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -16,6 +18,9 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.doubleClick
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -28,8 +33,11 @@ import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.dp
 import io.github.saifullah.nurani.kinelark.AudioTrack
+import io.github.saifullah.nurani.kinelark.Chapter
+import io.github.saifullah.nurani.kinelark.KinelarkPlayer
 import io.github.saifullah.nurani.kinelark.PlaybackProgress
 import io.github.saifullah.nurani.kinelark.PlaybackStatus
+import io.github.saifullah.nurani.kinelark.PlayerConfig
 import io.github.saifullah.nurani.kinelark.PlayerError
 import io.github.saifullah.nurani.kinelark.PlayerErrorCode
 import io.github.saifullah.nurani.kinelark.PlayerState
@@ -40,21 +48,25 @@ import io.github.saifullah.nurani.kinelark.VideoQuality
 import io.github.saifullah.nurani.kinelark.VideoSource
 import io.github.saifullah.nurani.kinelark.VideoTrack
 import io.github.saifullah.nurani.kinelark.compose.internal.formatTime
+import io.github.saifullah.nurani.kinelark.compose.internal.isWholeScreenInPictureInPicture
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotSame
 import kotlin.test.assertTrue
+import kotlinx.coroutines.flow.update
 
 class ControlsTest {
 
     private fun controls(
         state: PlayerState = FakePlayer.paused(),
+        options: ControlOptions = ControlOptions(),
         body: ComposeUiTest.(FakePlayer, VideoViewState) -> Unit,
     ) = runComposeUiTest {
         val player = FakePlayer(state)
         val view = VideoViewState()
-        setContent { KinelarkControls(player, view, Modifier.size(width = 360.dp, height = 220.dp)) }
+        setContent { KinelarkControls(player, view, Modifier.size(width = 360.dp, height = 220.dp), options) }
         body(player, view)
     }
 
@@ -97,6 +109,43 @@ class ControlsTest {
     }
 
     @Test
+    fun comeBackWhenSomethingElsePauses() = controls(FakePlayer.playing()) { player, view ->
+        mainClock.advanceTimeBy(4_000)
+        assertFalse(view.areControlsVisible)
+        // For example headphones that are pulled out.
+        player.pause()
+        waitForIdle()
+        onNodeWithContentDescription("Play").assertIsDisplayed()
+    }
+
+    @Test
+    fun comeBackWhenTheFloatingWindowWasClosed() = runComposeUiTest {
+        val player = FakePlayer()
+        val view = VideoViewState()
+        var isInWindow by mutableStateOf(false)
+        // The window of Android has no controls.
+        setContent { if (!isInWindow) KinelarkControls(player, view, Modifier.size(width = 360.dp, height = 220.dp)) }
+        mainClock.advanceTimeBy(4_000)
+        assertFalse(view.areControlsVisible)
+
+        isInWindow = true
+        waitForIdle()
+        player.pause()
+        waitForIdle()
+        isInWindow = false
+        waitForIdle()
+        onNodeWithContentDescription("Play").assertIsDisplayed()
+    }
+
+    @Test
+    fun aPausedVideoCanBeginWithoutControls() = runComposeUiTest {
+        val view = VideoViewState().apply { areControlsVisible = false }
+        setContent { KinelarkControls(FakePlayer(FakePlayer.paused()), view, Modifier.size(width = 360.dp, height = 220.dp)) }
+        waitForIdle()
+        assertFalse(view.areControlsVisible)
+    }
+
+    @Test
     fun tapHidesAndShows() = controls { _, view ->
         onNodeWithContentDescription("Video").performTouchInput { down(topLeft); up() }
         mainClock.advanceTimeBy(500)
@@ -111,6 +160,162 @@ class ControlsTest {
         video.performTouchInput { doubleClick(percentOffset(0.1f, 0.3f)) }
         video.performTouchInput { doubleClick(percentOffset(0.9f, 0.3f)) }
         assertEquals(listOf("seekBy -10000", "seekBy 10000"), player.calls)
+    }
+
+    @Test
+    fun everyFurtherTapJumpsAgain() = controls { player, view ->
+        mainClock.autoAdvance = false
+        val video = onNodeWithContentDescription("Video")
+        fun tap(x: Float) {
+            video.performTouchInput { down(percentOffset(x, 0.3f)); up() }
+            mainClock.advanceTimeBy(100)
+        }
+        repeat(4) { tap(0.9f) }
+        assertEquals(List(3) { "seekBy 10000" }, player.calls)
+        onNodeWithText("+30 s").assertExists()
+        // They would cover the time in a narrow video.
+        onAllNodesWithContentDescription("Play").assertCountEquals(0)
+        onNodeWithContentDescription("Mute").assertIsDisplayed()
+        // The other side starts again from zero.
+        repeat(2) { tap(0.1f) }
+        assertEquals("seekBy -10000", player.calls.last())
+        onNodeWithText("-10 s").assertExists()
+        assertTrue(view.areControlsVisible)
+        mainClock.advanceTimeBy(1_500)
+        onAllNodesWithText("-10 s").assertCountEquals(0)
+        onNodeWithContentDescription("Play").assertIsDisplayed()
+    }
+
+    @Test
+    fun theMiddleDoesNotJump() = controls { player, view ->
+        mainClock.autoAdvance = false
+        val video = onNodeWithContentDescription("Video")
+        fun tap(x: Float) = video.performTouchInput { down(percentOffset(x, 0.3f)); up() }
+        tap(0.5f)
+        // Nothing to wait for there.
+        assertFalse(view.areControlsVisible)
+        tap(0.5f)
+        assertTrue(view.areControlsVisible)
+        assertEquals(emptyList(), player.calls)
+    }
+
+    @Test
+    fun chapterOpensItsList() = controls(film()) { player, _ ->
+        onNodeWithText("The bridge").performClick()
+        onNode(row("The bridge")).assertIsSelected()
+        onNodeWithText("1:30").assertIsDisplayed()
+        onNodeWithText("The chase").performClick()
+        assertEquals(listOf("seekTo 90000"), player.calls)
+        waitForIdle()
+        onAllNodesWithText("The bridge").assertCountEquals(0)
+        onNodeWithText("The chase").assertIsDisplayed()
+
+        click("Settings")
+        onNodeWithText("Chapters").assertIsDisplayed()
+        onNodeWithText("Speed").assertIsDisplayed()
+    }
+
+    @Test
+    fun aNarrowVideoHasRoomForTheWholeName() = controls(film()) { _, _ ->
+        val name = onNodeWithText("The bridge", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val time = onNodeWithText("1:05 / 3:20", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertTrue(name.bottom <= time.top, "the name ends at ${name.bottom}, the time starts at ${time.top}")
+    }
+
+    @Test
+    fun aLongListOpensAtTheCurrentChapter() {
+        val chapters = List(40) { Chapter(it * 5_000L, "Part $it") }
+        controls(FakePlayer.paused().copy(playlist = listOf(VideoSource("a.mp4", chapters = chapters)))) { player, _ ->
+            player.seekTo(180_000)
+            waitForIdle()
+            onNodeWithText("Part 36").performClick()
+            onNode(row("Part 36")).assertIsDisplayed().assertIsSelected()
+        }
+    }
+
+    @Test
+    fun draggingNamesTheChapterBelowTheFinger() = controls(film()) { _, _ ->
+        val bar = onNodeWithContentDescription("Position")
+        bar.performTouchInput { down(percentOffset(0.2f, 0.5f)); moveTo(percentOffset(0.8f, 0.5f)) }
+        waitForIdle()
+        onNodeWithText("The chase").assertIsDisplayed()
+        // The label beside the time makes room like the buttons.
+        onAllNodesWithText("The bridge").assertCountEquals(0)
+        bar.performTouchInput { moveTo(percentOffset(0.2f, 0.5f)) }
+        waitForIdle()
+        onNodeWithText("The bridge").assertIsDisplayed()
+        bar.performTouchInput { up() }
+    }
+
+    @Test
+    fun chapterAppearsTogetherWithTheTime() = controls(film()) { player, _ ->
+        player.progress.value = PlaybackProgress(0, 0, 0)
+        waitForIdle()
+        onAllNodesWithText("The bridge").assertCountEquals(0)
+        player.progress.value = PlaybackProgress(0, 0, 200_000)
+        waitForIdle()
+        onNodeWithText("The bridge").assertIsDisplayed()
+    }
+
+    @Test
+    fun chapterCanBeHidden() = runComposeUiTest {
+        setContent {
+            KinelarkControls(FakePlayer(film()), VideoViewState(), Modifier.size(360.dp, 220.dp), ControlOptions(showChapter = false))
+        }
+        onAllNodesWithText("The bridge").assertCountEquals(0)
+    }
+
+    /** In the open list. The label beside the time has the same text. */
+    private fun row(chapter: String) = hasText(chapter) and isSelectable()
+
+    private fun film() = FakePlayer.paused().copy(
+        playlist = listOf(VideoSource("a.mp4", chapters = listOf(Chapter(90_000, "The chase"), Chapter(0, "The bridge")))),
+    )
+
+    @Test
+    fun tapWorksAtOnceWithoutSeeking() = controls(FakePlayer.paused().copy(isSeekable = false)) { _, view ->
+        mainClock.autoAdvance = false
+        onNodeWithContentDescription("Video").performTouchInput { down(topLeft); up() }
+        assertFalse(view.areControlsVisible)
+    }
+
+    @Test
+    fun touchingAButtonKeepsTheControls() = controls(FakePlayer.playing()) { _, view ->
+        mainClock.advanceTimeBy(2_000)
+        click("Mute")
+        mainClock.advanceTimeBy(2_000)
+        assertTrue(view.areControlsVisible)
+        mainClock.advanceTimeBy(1_500)
+        assertFalse(view.areControlsVisible)
+    }
+
+    @Test
+    fun buttonsMakeRoomWhileDragging() = controls { _, _ ->
+        val bar = onNodeWithContentDescription("Position")
+        bar.performTouchInput { down(percentOffset(0.75f, 0.5f)); moveTo(center) }
+        waitForIdle()
+        // Otherwise the bubble above the handle would cover half of an icon.
+        for (label in listOf("Play", "Mute", "Fullscreen")) onAllNodesWithContentDescription(label).assertCountEquals(0)
+        // The time has to stay: a preview may be just a picture.
+        onNodeWithText("1:40 / 3:20").assertIsDisplayed()
+        bar.performTouchInput { up() }
+        waitForIdle()
+        for (label in listOf("Play", "Mute", "Fullscreen")) onNodeWithContentDescription(label).assertIsDisplayed()
+    }
+
+    @Test
+    fun subtitlesStayAboveTheControls() = runComposeUiTest {
+        val player = FakePlayer(FakePlayer.paused())
+        player.cues.value = listOf("Hello")
+        val view = VideoViewState()
+        setContent { KinelarkVideo(player, Modifier.size(360.dp, 220.dp), view, surface = {}) }
+        waitForIdle()
+        val buttons = onNodeWithContentDescription("Mute").getUnclippedBoundsInRoot()
+        val raised = onNodeWithText("Hello").getUnclippedBoundsInRoot()
+        assertTrue(raised.bottom <= buttons.top, "text ends at ${raised.bottom}, buttons start at ${buttons.top}")
+        view.areControlsVisible = false
+        waitForIdle()
+        assertTrue(onNodeWithText("Hello").getUnclippedBoundsInRoot().bottom > raised.bottom)
     }
 
     @Test
@@ -163,6 +368,35 @@ class ControlsTest {
         onNodeWithContentDescription("Next video").assertIsNotEnabled()
         click("Previous video")
         assertEquals(listOf("skipTo 1", "skipTo 0"), player.calls)
+    }
+
+    @Test
+    fun buttonsKeepTheirPlaceWhileTheNextVideoLoads() = controls(
+        FakePlayer.paused().copy(playlist = listOf(VideoSource("a"), VideoSource("b"), VideoSource("c"))),
+        ControlOptions(showSeekButtons = true),
+    ) { player, _ ->
+        fun place(label: String) = onNodeWithContentDescription(label).getUnclippedBoundsInRoot()
+        val places = listOf("Next video", "Rewind").associateWith(::place)
+        player.state.update {
+            it.copy(currentIndex = 1, status = PlaybackStatus.Loading, isSeekable = false, hasRenderedFirstFrame = false)
+        }
+        waitForIdle()
+        // Otherwise a second tap on "Next" would hit another button.
+        for ((label, before) in places) assertEquals(before, place(label), label)
+
+        // Now it is known that this one cannot be seeked, for example a live stream.
+        player.state.update { it.copy(status = PlaybackStatus.Ready, isLive = true) }
+        waitForIdle()
+        onAllNodesWithContentDescription("Rewind").assertCountEquals(0)
+        player.state.update { it.copy(status = PlaybackStatus.Buffering) }
+        waitForIdle()
+        onAllNodesWithContentDescription("Rewind").assertCountEquals(0)
+    }
+
+    @Test
+    fun anEmptyPlayerHasNoSeekButtons() = controls(PlayerState(), ControlOptions(showSeekButtons = true)) { _, _ ->
+        onNodeWithContentDescription("Play").assertIsDisplayed()
+        onAllNodesWithContentDescription("Rewind").assertCountEquals(0)
     }
 
     @Test
@@ -256,6 +490,16 @@ class ControlsTest {
     }
 
     @Test
+    fun topBarStartsBesideTheWindowButtons() = controls { _, view ->
+        fun places() = List(2) { onAllNodesWithContentDescription("Exit fullscreen")[it].getUnclippedBoundsInRoot().left }
+        click("Fullscreen")
+        val (arrow, corner) = places()
+        view.windowButtons = WindowInsets(left = 66.dp)
+        waitForIdle()
+        assertEquals(listOf(arrow + 66.dp, corner), places())
+    }
+
+    @Test
     fun smallViewsStillWork() = runComposeUiTest {
         val player = FakePlayer(FakePlayer.paused())
         var width by mutableStateOf(160.dp)
@@ -265,6 +509,78 @@ class ControlsTest {
         waitForIdle()
         onNodeWithContentDescription("Play").performClick()
         assertEquals(listOf("play"), player.calls)
+    }
+
+    @Test
+    fun verySmallVideosShowOnlyTheTitle() = runComposeUiTest {
+        val film = VideoSource("a.mp4", metadata = VideoMetadata(title = "Film", artist = "Studio"))
+        val player = FakePlayer(FakePlayer.paused().copy(playlist = listOf(film)))
+        val view = VideoViewState()
+        var width by mutableStateOf(320.dp)
+        setContent { KinelarkControls(player, view, Modifier.size(width, width * 9 / 16)) }
+        onNodeWithText("Studio").assertIsDisplayed()
+
+        width = 200.dp
+        waitForIdle()
+        onNodeWithText("Film").assertIsDisplayed()
+        onAllNodesWithText("Studio").assertCountEquals(0)
+    }
+
+    @Test
+    fun posterStaysUntilTheVideoStarts() = runComposeUiTest {
+        val player = FakePlayer(FakePlayer.paused().copy(hasRenderedFirstFrame = false, hasStarted = false))
+        setContent {
+            KinelarkVideo(player, Modifier.size(320.dp, 180.dp), poster = { BasicText("poster") }, controls = null, surface = {})
+        }
+        val poster = onAllNodesWithText("poster")
+        poster.assertCountEquals(1)
+
+        // It can be black, so it is not better than the poster.
+        player.state.update { it.copy(hasRenderedFirstFrame = true) }
+        waitForIdle()
+        poster.assertCountEquals(1)
+
+        player.state.update { it.copy(hasStarted = true) }
+        waitForIdle()
+        poster.assertCountEquals(0)
+
+        // The next one begins in the middle and still loads.
+        player.state.update { it.copy(hasRenderedFirstFrame = false) }
+        waitForIdle()
+        poster.assertCountEquals(1)
+    }
+
+    @Test
+    fun placeholderComesAndGoesBehindTheWindow() = runComposeUiTest {
+        // On Android the whole app is in the floating window.
+        if (isWholeScreenInPictureInPicture) return@runComposeUiTest
+        val view = VideoViewState()
+        var hasPlaceholder by mutableStateOf(true)
+        setContent {
+            KinelarkVideo(
+                FakePlayer(), Modifier.size(320.dp, 180.dp), view, controls = null, surface = {},
+                pictureInPicturePlaceholder = if (hasPlaceholder) { { PictureInPicturePlaceholder(view) } } else null,
+            )
+        }
+        val button = onAllNodesWithText("Bring it back")
+        button.assertCountEquals(0)
+
+        view.isInPictureInPicture = true
+        waitForIdle()
+        button.assertCountEquals(1)
+        assertTrue(view.hasPictureInPicturePlaceholder)
+
+        // The window flies back and covers it.
+        view.isReturningFromPictureInPicture = true
+        waitForIdle()
+        button.assertCountEquals(0)
+
+        // Without one, iOS shows its own text.
+        view.isReturningFromPictureInPicture = false
+        hasPlaceholder = false
+        waitForIdle()
+        button.assertCountEquals(0)
+        assertFalse(view.hasPictureInPicturePlaceholder)
     }
 
     @Test
@@ -298,6 +614,38 @@ class ControlsTest {
         val shorter = FakePlayer(PlayerState()).apply { setPlaylist(sources.take(1)) }
         SavedPlayback(saved).restoreTo(shorter)
         assertEquals(emptyList(), shorter.calls)
+    }
+
+    @Test
+    fun aNewConfigKeepsThePlace() = runComposeUiTest {
+        var config by mutableStateOf(PlayerConfig())
+        lateinit var player: KinelarkPlayer
+        setContent {
+            player = rememberKinelarkPlayer(config) { setPlaylist(listOf(VideoSource("a"), VideoSource("b"))) }
+        }
+        val old = runOnIdle {
+            player.skipTo(1)
+            player.seekTo(5_000)
+            player
+        }
+        config = PlayerConfig(mixWithOthers = true)
+        runOnIdle {
+            assertNotSame(old, player)
+            assertEquals(1, player.state.value.currentIndex)
+            assertEquals(5_000, player.currentPositionMs)
+        }
+    }
+
+    @Test
+    fun aNewConfigWithOtherVideosStartsWithThose() {
+        val sources = listOf(VideoSource("a"), VideoSource("b"))
+        val old = FakePlayer(FakePlayer.playing().copy(playlist = sources, currentIndex = 1))
+        val new = FakePlayer(PlayerState()).apply { setPlaylist(sources.reversed()) }
+        SavedPlayback().apply {
+            restoreTo(old)
+            restoreTo(new)
+        }
+        assertEquals(emptyList(), new.calls)
     }
 
     @Test

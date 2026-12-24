@@ -11,11 +11,9 @@ import android.view.OrientationEventListener
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
-import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCompositionContext
@@ -29,6 +27,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import io.github.saifullah.nurani.kinelark.KinelarkPlayer
 import io.github.saifullah.nurani.kinelark.compose.FullscreenOrientation
 import io.github.saifullah.nurani.kinelark.compose.VideoViewState
+import io.github.saifullah.nurani.kinelark.compose.collectAsState
 
 /**
  * Covers the window of the activity. A dialog would be a second window, and Android leaves those out
@@ -101,11 +100,10 @@ private fun HideSystemBars(activity: Activity) = DisposableEffect(activity) {
 
 @Composable
 private fun MatchOrientation(activity: Activity, player: KinelarkPlayer, state: VideoViewState) {
-    val playerState by player.state.collectAsState()
-    val isPortrait = playerState.videoSize?.run { height > width }
+    val isPortrait by player.collectAsState { state -> state.videoSize?.run { height > width } }
     val turnBack = remember(activity, state) { TurnBack(activity, state) }
     LaunchedEffect(activity, isPortrait) {
-        if (isPortrait == null) return@LaunchedEffect
+        val isPortrait = isPortrait ?: return@LaunchedEffect
         if (state.orientationToRestore == null) {
             state.orientationToRestore = activity.requestedOrientation
             state.wasPortrait = activity.isPortrait

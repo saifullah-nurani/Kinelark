@@ -55,8 +55,12 @@ kotlin {
     }
 }
 
+composeCompiler {
+    stabilityConfigurationFiles.add(layout.projectDirectory.file("stability.conf"))
+}
+
 tasks.withType<org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeSimulatorTest>().configureEach {
     // Uses the simulator that is already running, like kinelark-core.
     standalone.set(false)
-    device.set("booted")
+    device.set(providers.gradleProperty("iosSimulator").orElse("booted"))
 }

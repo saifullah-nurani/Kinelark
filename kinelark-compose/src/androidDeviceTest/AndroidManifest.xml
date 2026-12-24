@@ -5,5 +5,10 @@
             android:name="io.github.saifullah.nurani.kinelark.compose.TurningActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden" />
         <activity android:name="io.github.saifullah.nurani.kinelark.compose.RecreatedActivity" />
+        <activity
+            android:name="io.github.saifullah.nurani.kinelark.compose.WindowActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
+            android:launchMode="singleTask"
+            android:supportsPictureInPicture="true" />
     </application>
 </manifest>

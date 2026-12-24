@@ -4,6 +4,7 @@ plugins {
     // Declared here so every module shares one plugin classloader.
     alias(libs.plugins.androidApplication) apply false
     alias(libs.plugins.androidKotlinMultiplatformLibrary) apply false
+    alias(libs.plugins.androidLibrary) apply false
     alias(libs.plugins.androidLint) apply false
     alias(libs.plugins.composeCompiler) apply false
     alias(libs.plugins.composeMultiplatform) apply false
@@ -20,6 +21,7 @@ allprojects {
 dependencies {
     dokka(projects.kinelarkCore)
     dokka(projects.kinelarkCompose)
+    dokka(projects.kinelarkFfmpegAndroid)
 }
 
 subprojects {
@@ -37,6 +39,7 @@ subprojects {
                 description.set(
                     when (project.name) {
                         "kinelark-core" -> "Video and audio player for Kotlin Multiplatform on Android and iOS"
+                        "kinelark-ffmpeg-android" -> "FFmpeg decoders for Kinelark and ExoPlayer on Android: 10-bit HEVC, H.264, DTS, AC-3 and more"
                         else -> "Compose Multiplatform views and controls for the Kinelark video and audio player"
                     },
                 )
@@ -46,6 +49,12 @@ subprojects {
                     license {
                         name.set("MIT License")
                         url.set("https://opensource.org/licenses/MIT")
+                    }
+                    if (project.name == "kinelark-ffmpeg-android") {
+                        license {
+                            name.set("GNU Lesser General Public License, version 2.1 or later (FFmpeg)")
+                            url.set("https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html")
+                        }
                     }
                 }
                 developers {

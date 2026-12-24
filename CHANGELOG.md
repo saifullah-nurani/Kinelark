@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.2.0
+
+### Added
+
+- **FFmpeg decoders for Android.** The new, optional module `kinelark-ffmpeg-android` plays what a phone cannot decode
+  on its own: HEVC and H.264 with 10 bits, MPEG-2, VC-1, DTS, Dolby TrueHD, AC-3 and more. Kinelark finds it by itself.
+  An app with its own ExoPlayer can use it too, in Kotlin or Java, with `FfmpegRenderersFactory`.
+
+### Fixed
+
+- **Seeking in MKV and WebM on Android.** The seek bar was missing for many films, because ExoPlayer did not find their
+  index. Now you can seek in every MKV file that says or shows how long it is, also in recordings without an index and
+  in half a download.
+- **Videos that are more than an Android phone promises**, for example with 60 frames per second in 4K. The player refused
+  them when they had no sound, and did not list their quality. Now it plays them as well as the phone can.
+- **Languages with the same name.** Many films give all their audio tracks the same title. The menu then shows their
+  languages instead, so you can tell them apart.
+
 ## 1.1.0
 
 ### Added

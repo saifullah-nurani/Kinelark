@@ -102,12 +102,15 @@ import platform.CoreMedia.CMTimeRange
 import platform.Foundation.NSAttributedString
 import platform.Foundation.NSError
 import platform.Foundation.NSFileManager
+import platform.Foundation.NSLocale
 import platform.Foundation.NSNotification
 import platform.Foundation.NSNumber
 import platform.Foundation.NSProcessInfo
 import platform.Foundation.NSSelectorFromString
 import platform.Foundation.NSURL
 import platform.Foundation.NSValue
+import platform.Foundation.currentLocale
+import platform.Foundation.localizedStringForLocaleIdentifier
 import platform.darwin.NSObject
 import platform.darwin.dispatch_get_main_queue
 import kotlin.math.abs
@@ -636,9 +639,11 @@ internal class AvEngine(private val config: PlayerConfig) : PlayerEngine {
         val group = target.audioGroup
         val options = group?.options?.filterIsInstance<AVMediaSelectionOption>().orEmpty()
         val selected = group?.let { target.item.currentMediaSelection.selectedMediaOptionInMediaSelectionGroup(it) }
+        val audioNames = distinctNames(options.map { it.names() })
+        val subtitleNames = distinctNames(target.subtitleOptions.map { it.names() })
         val audio = when {
             options.isNotEmpty() -> options.mapIndexed { index, option ->
-                AudioTrack("audio:$index", option.extendedLanguageTag, option.displayName)
+                AudioTrack("audio:$index", option.extendedLanguageTag, audioNames[index])
             }
             isHls -> emptyList()
             else -> asset.tracksWithMediaType(AVMediaTypeAudio).take(1).map {
@@ -650,7 +655,7 @@ internal class AvEngine(private val config: PlayerConfig) : PlayerEngine {
                 video = target.videoTracks,
                 audio = audio,
                 subtitles = target.subtitleOptions.mapIndexed { index, option ->
-                    SubtitleTrack("text:$index", option.extendedLanguageTag, option.displayName)
+                    SubtitleTrack("text:$index", option.extendedLanguageTag, subtitleNames[index])
                 },
                 selectedAudioId = when {
                     options.isNotEmpty() -> options.indexOf(selected).takeIf { it >= 0 }?.let { "audio:$it" }
@@ -658,6 +663,12 @@ internal class AvEngine(private val config: PlayerConfig) : PlayerEngine {
                 },
             ),
         )
+    }
+
+    /** What a track can be called, the best name first. */
+    private fun AVMediaSelectionOption.names(): List<String> {
+        val language = extendedLanguageTag?.takeIf { it.isNotBlank() && it != "und" }
+        return listOfNotNull(displayName, language?.let { NSLocale.currentLocale.localizedStringForLocaleIdentifier(it) })
     }
 
     private fun AVURLAsset.hlsVideoTracks(): List<VideoTrack> =

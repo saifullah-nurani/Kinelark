@@ -45,10 +45,10 @@ Kinelark is on Maven Central:
 ```kotlin
 commonMain.dependencies {
     // The player and the Compose views
-    implementation("io.github.saifullah-nurani:kinelark-compose:1.1.0")
+    implementation("io.github.saifullah-nurani:kinelark-compose:1.2.0")
 
     // Only the player, for apps without Compose
-    implementation("io.github.saifullah-nurani:kinelark-core:1.1.0")
+    implementation("io.github.saifullah-nurani:kinelark-core:1.2.0")
 }
 ```
 
@@ -442,6 +442,33 @@ Picture-in-picture needs this too.
 Both systems block them by default. Android needs `android:usesCleartextTraffic="true"` or a network security
 config, and iOS an `NSAppTransportSecurity` exception.
 
+### More formats on Android
+
+Many phones cannot decode 10-bit HEVC, DTS or TrueHD, which are common in MKV films. The player then reports
+`PlayerErrorCode.Decoder`. Add this module, and Kinelark decodes them with FFmpeg:
+
+```kotlin
+androidMain.dependencies { // or just dependencies { } in an app that is only for Android
+    implementation("io.github.saifullah-nurani:kinelark-ffmpeg-android:1.2.0")
+}
+```
+
+There is nothing else to do. The phone still decodes everything it can, because that needs less battery.
+
+- **Video:** HEVC and H.264 with up to 10 bits, VP9, MPEG-4, MPEG-2, MPEG-1, H.263 and VC-1. HDR films get the
+  brightness of a normal screen.
+- **Audio:** DTS, DTS-HD, Dolby TrueHD, AC-3, E-AC-3, MP1, MP2 and ALAC.
+
+The module does not need the rest of Kinelark. An app with its own ExoPlayer uses it like this, in Java too. It then only
+gets the decoders, because the better seeking in MKV files is a part of `kinelark-core`.
+
+```java
+ExoPlayer player = new ExoPlayer.Builder(context, new FfmpegRenderersFactory(context)).build();
+```
+
+It adds 3 to 6 MB for each type of CPU, so publish an app bundle, which only sends one of them to each phone. FFmpeg is
+under the [LGPL 2.1](kinelark-ffmpeg-android/README.md), so name it in the licenses of your app.
+
 ## Known limits
 
 - There is a short gap between the items of a playlist, because the next one loads only when it starts.
@@ -449,6 +476,12 @@ config, and iOS an `NSAppTransportSecurity` exception.
 - The iOS cache does not cover HLS.
 - FairPlay needs a real device. The iOS Simulator cannot play it.
 - Subtitles that are images (PGS, VobSub, DVB) are not shown.
+- Android: seeking in an MKV file whose index is missing or hidden needs a server that can send parts of a file
+  (`Accept-Ranges: bytes`). It always works with files on the phone.
+- The FFmpeg decoders run on the CPU. A cheap phone plays 1080p with 10 bits without dropping frames, but only a fast one
+  plays 4K smoothly.
+- The FFmpeg decoders cannot play DRM or Dolby Vision profile 5, and they need OpenGL ES 3, which only a few very old phones
+  lack. They do not remove the fine lines of interlaced video, for example from a DVD. VC-1 is not tested yet.
 - Casting, downloads for offline use and ads are not included.
 - This version is tested on Android 16 and in the iOS 26 Simulator, but not yet on a real iPhone.
 
@@ -468,6 +501,7 @@ For iOS, open `iosApp/iosApp.xcodeproj` in Xcode.
 ```bash
 ./gradlew :kinelark-core:testAndroidHostTest       # logic tests, no device needed
 ./gradlew :kinelark-core:connectedAndroidDeviceTest :kinelark-compose:connectedAndroidDeviceTest
+./gradlew :kinelark-ffmpeg-android:connectedDebugAndroidTest   # compiles FFmpeg first, needs the Android NDK
 ./gradlew dokkaGenerate                            # API docs in build/dokka/html
 ```
 
@@ -480,7 +514,8 @@ xcrun simctl boot "iPhone 17"
 
 ## License
 
-Kinelark is under the [MIT License](LICENSE).
+Kinelark is under the [MIT License](LICENSE). The module `kinelark-ffmpeg-android` also contains
+[FFmpeg](https://ffmpeg.org), which is under the [LGPL 2.1](kinelark-ffmpeg-android/README.md).
 
 The films in the sample and in the pictures are [Sintel](https://durian.blender.org),
 [Tears of Steel](https://mango.blender.org) and [Big Buck Bunny](https://peach.blender.org), © Blender Foundation,

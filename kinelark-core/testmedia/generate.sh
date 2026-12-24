@@ -12,11 +12,23 @@ aac=(-c:a aac -b:a 48k)
 # Plain files
 ff -f lavfi -i testsrc=s=640x360:r=30:d=6 -f lavfi -i sine=f=440:d=6 "${h264[@]}" "${aac[@]}" -shortest -movflags +faststart basic.mp4
 ff -f lavfi -i testsrc2=s=320x240:r=60:d=2 "${h264[@]}" -an -movflags +faststart silent.mp4
+# Two languages with the same title, like in many films from the internet.
+ff -f lavfi -i testsrc=s=64x36:r=10:d=1 -f lavfi -i sine=440:d=1 -f lavfi -i sine=880:d=1 -map 0 -map 1 -map 2 "${h264[@]}" \
+  -c:a aac -b:a 32k -metadata:s:a title=a.website -metadata:s:a:0 language=hin -metadata:s:a:1 language=tel titles.mkv
+# 10 bits are too much for some phones.
+ff -f lavfi -i testsrc=s=320x180:r=25:d=1 -an -c:v libx265 -preset veryfast -x265-params log-level=error:keyint=25 -pix_fmt yuv420p10le -tag:v hvc1 \
+  -movflags +faststart tenbit.mp4
+# No phone promises 1000 frames per second, but they all play it.
+ff -f lavfi -i testsrc=s=320x180:r=1000:d=0.5 "${h264[@]}" -an -movflags +faststart fast.mp4
 ff -i basic.mp4 -t 2 -c copy cut.mp4
 ff -display_rotation 90 -i cut.mp4 -c copy -movflags +faststart rotated.mp4
 rm cut.mp4
 ff -f lavfi -i testsrc=s=320x180:r=30:d=0.3 -f lavfi -i sine=f=880:d=0.3 "${h264[@]}" "${aac[@]}" -movflags +faststart short.mp4
 ff -f lavfi -i sine=f=330:d=3 "${aac[@]}" -movflags +faststart audio.m4a
+
+# One minute of MKV with a key frame every two seconds. The tests damage its index in several ways.
+ff -f lavfi -i testsrc=s=160x90:r=10:d=60 -f lavfi -i sine=f=440:d=60 -c:v libx264 -preset veryfast -pix_fmt yuv420p \
+  -g 20 -keyint_min 20 -sc_threshold 0 -bf 2 -crf 40 -c:a aac -b:a 24k -fflags +bitexact minute.mkv
 
 # Subtitle files
 printf 'WEBVTT\n\n00:00.000 --> 00:02.000\nHello from the file\n\n00:03.000 --> 00:06.000\nSecond line\n' > en.vtt

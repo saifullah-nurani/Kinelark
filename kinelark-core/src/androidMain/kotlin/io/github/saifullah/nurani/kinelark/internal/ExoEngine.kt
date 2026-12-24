@@ -50,7 +50,7 @@ internal class ExoEngine(context: Context, config: PlayerConfig) : PlayerEngine 
     private var isSeekPending = false
     private var isSizeFromDecoder = false
 
-    val exo: ExoPlayer = ExoPlayer.Builder(context, DefaultRenderersFactory(context).setEnableDecoderFallback(true))
+    val exo: ExoPlayer = ExoPlayer.Builder(context, renderersFactory(context))
         .setLooper(Looper.getMainLooper())
         .setLoadControl(
             DefaultLoadControl.Builder()
@@ -252,7 +252,7 @@ internal class ExoEngine(context: Context, config: PlayerConfig) : PlayerEngine 
         override fun onTracksChanged(tracks: ExoTracks) {
             if (tracks.isEmpty) return
             val isPlayable = tracks.groups.any {
-                (it.type == C.TRACK_TYPE_VIDEO || it.type == C.TRACK_TYPE_AUDIO) && it.isSupported
+                (it.type == C.TRACK_TYPE_VIDEO || it.type == C.TRACK_TYPE_AUDIO) && it.isSupported(/* allowExceedsCapabilities = */ true)
             }
             if (isPlayable) {
                 listener.onTracks(readTracks(tracks))
@@ -301,11 +301,13 @@ internal class ExoEngine(context: Context, config: PlayerConfig) : PlayerEngine 
         val refs = mutableMapOf<String, Pair<ExoTracks.Group, List<Int>>>()
         val video = mutableListOf<VideoTrack>()
         val audio = mutableListOf<AudioTrack>()
+        val audioNames = mutableListOf<List<String>>()
         val subtitles = mutableListOf<SubtitleTrack>()
+        val subtitleNames = mutableListOf<List<String>>()
         var selectedAudio: String? = null
 
         tracks.groups.forEachIndexed { groupIndex, group ->
-            val supported = (0 until group.length).filter(group::isTrackSupported)
+            val supported = group.playableTracks()
             if (supported.isEmpty()) return@forEachIndexed
             when (group.type) {
                 C.TRACK_TYPE_VIDEO -> supported.forEach { index ->
@@ -327,7 +329,8 @@ internal class ExoEngine(context: Context, config: PlayerConfig) : PlayerEngine 
                     val id = "audio:$groupIndex"
                     refs[id] = group to supported
                     if (group.isSelected) selectedAudio = id
-                    audio += AudioTrack(id, format.language, format.displayName("Audio ${audio.size + 1}"))
+                    audioNames += format.names("Audio ${audio.size + 1}")
+                    audio += AudioTrack(id, format.language, audioNames.last().first())
                 }
 
                 C.TRACK_TYPE_TEXT -> supported.forEach { index ->
@@ -335,20 +338,44 @@ internal class ExoEngine(context: Context, config: PlayerConfig) : PlayerEngine 
                     if (format.isImageSubtitle) return@forEach
                     val id = "text:$groupIndex:$index"
                     refs[id] = group to listOf(index)
-                    subtitles += SubtitleTrack(id, format.language, format.displayName("Subtitle ${subtitles.size + 1}"))
+                    subtitleNames += format.names("Subtitle ${subtitles.size + 1}")
+                    subtitles += SubtitleTrack(id, format.language, subtitleNames.last().first())
                 }
             }
         }
         trackGroups = refs
-        return EngineTracks(video.sortedByDescending { it.height ?: 0 }, audio, subtitles, selectedAudio)
+        return EngineTracks(
+            video = video.sortedByDescending { it.height ?: 0 },
+            audio = audio.zip(distinctNames(audioNames)) { track, name -> track.copy(label = name) },
+            subtitles = subtitles.zip(distinctNames(subtitleNames)) { track, name -> track.copy(label = name) },
+            selectedAudioId = selectedAudio,
+        )
+    }
+
+    /**
+     * The tracks that the phone can play. Some videos are more than it promises, for example 60 frames per second in 4K.
+     * They often play anyway, so ExoPlayer tries them when there is nothing else.
+     */
+    private fun ExoTracks.Group.playableTracks(): List<Int> {
+        val tracks = 0 until length
+        return tracks.filter(::isTrackSupported).ifEmpty { tracks.filter { isTrackSupported(it, true) } }
     }
 
     private fun Int.orNull(): Int? = takeIf { it != Format.NO_VALUE && it > 0 }
 
-    private fun Format.displayName(fallback: String): String {
-        label?.takeIf { it.isNotBlank() }?.let { return it }
-        val tag = language?.takeIf { it.isNotBlank() && it != C.LANGUAGE_UNDETERMINED } ?: return fallback
-        return Locale.forLanguageTag(tag).displayName.ifBlank { tag }
+    /** What a track can be called, the best name first. */
+    private fun Format.names(fallback: String): List<String> {
+        val title = label?.takeIf { it.isNotBlank() }
+        val tag = language?.takeIf { it.isNotBlank() && it != C.LANGUAGE_UNDETERMINED } ?: return listOfNotNull(title, fallback)
+        val language = Locale.forLanguageTag(tag).displayName.ifBlank { tag }
+        val channels = when (channelCount) {
+            1 -> "Mono"
+            2 -> "Stereo"
+            6 -> "5.1"
+            8 -> "7.1"
+            else -> null
+        }
+        return listOfNotNull(title, language, channels?.let { "$language $it" })
     }
 
     /** These subtitles are pictures, so they have no text to show. */
@@ -356,4 +383,15 @@ internal class ExoEngine(context: Context, config: PlayerConfig) : PlayerEngine 
         get() = listOf(sampleMimeType, codecs).any {
             it == MimeTypes.APPLICATION_PGS || it == MimeTypes.APPLICATION_VOBSUB || it == MimeTypes.APPLICATION_DVBSUBS
         }
+}
+
+/** Uses the decoders of kinelark-ffmpeg-android when the app contains that module. */
+private fun renderersFactory(context: Context): DefaultRenderersFactory {
+    val factory = try {
+        Class.forName("io.github.saifullah.nurani.kinelark.ffmpeg.FfmpegRenderersFactory")
+            .getConstructor(Context::class.java).newInstance(context) as DefaultRenderersFactory
+    } catch (_: ClassNotFoundException) {
+        DefaultRenderersFactory(context)
+    }
+    return factory.setEnableDecoderFallback(true)
 }

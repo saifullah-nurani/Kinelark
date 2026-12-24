@@ -56,7 +56,7 @@ internal class MediaSources(private val context: Context, private val cacheConfi
                 },
             ).setExtractorFactory(DefaultHlsExtractorFactory(0, /* exposeCea608WhenMissingDeclarations = */ false))
             SourceType.Dash -> DashMediaSource.Factory(DefaultDashChunkSource.Factory(cached), direct)
-            else -> ProgressiveMediaSource.Factory(cached)
+            else -> ProgressiveMediaSource.Factory(cached, MkvAwareExtractors)
         }
         return factory
             .setDrmSessionManagerProvider(drm)

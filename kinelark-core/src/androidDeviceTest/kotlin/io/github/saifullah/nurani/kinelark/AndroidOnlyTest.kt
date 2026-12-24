@@ -9,6 +9,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import java.io.File
+import java.util.Locale
 
 class AndroidOnlyTest {
 
@@ -56,6 +57,36 @@ class AndroidOnlyTest {
         player.setSource(VideoSource(Uri.fromFile(File(testMediaPath("silent.mp4"))).toString()))
         player.play()
         withTimeout(15_000) { player.state.first { it.status == PlaybackStatus.Ended } }
+        player.release()
+    }
+
+    @Test
+    fun playsWhatIsMoreThanThePhonePromises() = runOnPlayerThread {
+        val player = KinelarkPlayer()
+        player.setSource(VideoSource(testMediaPath("fast.mp4")))
+        player.play()
+        withTimeout(15_000) { player.state.first { it.status == PlaybackStatus.Ended || it.status == PlaybackStatus.Failed } }
+        assertEquals(null, player.state.value.error)
+        assertEquals(listOf("180p"), player.state.value.tracks.video.map { it.label })
+        player.release()
+    }
+
+    @Test
+    fun playsOrSaysThatTheDecoderIsTheProblem() = runOnPlayerThread {
+        val player = KinelarkPlayer()
+        player.setSource(VideoSource(testMediaPath("tenbit.mp4")))
+        player.play()
+        val end = withTimeout(15_000) { player.state.first { it.status == PlaybackStatus.Ended || it.status == PlaybackStatus.Failed } }
+        if (end.status == PlaybackStatus.Failed) assertEquals(PlayerErrorCode.Decoder, end.error?.code) else assertTrue(end.hasRenderedFirstFrame)
+        player.release()
+    }
+
+    @Test
+    fun languagesWithTheSameTitleCanBeToldApart() = runOnPlayerThread {
+        val player = KinelarkPlayer()
+        player.setSource(VideoSource(testMediaPath("titles.mkv")))
+        val tracks = withTimeout(15_000) { player.state.first { it.tracks.audio.isNotEmpty() } }.tracks
+        assertEquals(listOf("hi", "te").map { Locale.forLanguageTag(it).displayName }, tracks.audio.map { it.label })
         player.release()
     }
 

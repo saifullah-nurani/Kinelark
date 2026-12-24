@@ -1,167 +1,189 @@
 package io.github.saifullah.nurani.kinelark.sample
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.clickable
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.saifullah.nurani.kinelark.CacheConfig
+import io.github.saifullah.nurani.kinelark.ContentType
+import io.github.saifullah.nurani.kinelark.KinelarkPlayer
 import io.github.saifullah.nurani.kinelark.PlayerConfig
-import io.github.saifullah.nurani.kinelark.RepeatMode
-import io.github.saifullah.nurani.kinelark.ResizeMode
-import io.github.saifullah.nurani.kinelark.VideoSource
-import io.github.saifullah.nurani.kinelark.compose.ControlOptions
-import io.github.saifullah.nurani.kinelark.compose.KinelarkControls
-import io.github.saifullah.nurani.kinelark.compose.KinelarkVideo
-import io.github.saifullah.nurani.kinelark.compose.ScrubberShape
-import io.github.saifullah.nurani.kinelark.compose.TimebarMarker
+import io.github.saifullah.nurani.kinelark.compose.KinelarkAudio
+import io.github.saifullah.nurani.kinelark.compose.KinelarkMiniPlayer
+import io.github.saifullah.nurani.kinelark.compose.collectAsState
 import io.github.saifullah.nurani.kinelark.compose.rememberKinelarkPlayer
-import io.github.saifullah.nurani.kinelark.compose.rememberVideoViewState
+import kotlinx.coroutines.launch
 
-private val Ink = Color(0xFF131316)
-private val Raised = Color(0xFF232328)
-private val Paper = Color(0xFFF3F1EC)
-private val Muted = Color(0xFFA5A3A0)
-private val Accent = Color(0xFFFFB020)
+private enum class Tab(val label: String, val icon: ImageVector) {
+    Video("Video", SampleIcons.Video),
+    Audio("Audio", SampleIcons.Audio),
+    Feed("Feed", SampleIcons.Feed),
+    Styles("Styles", SampleIcons.Styles),
+}
 
 @Composable
 fun App() {
-    var screen by rememberSaveable { mutableIntStateOf(0) }
-    Column(Modifier.fillMaxSize().background(Ink).windowInsetsPadding(WindowInsets.safeDrawing)) {
-        Row(Modifier.padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Chip("Player", screen == 0) { screen = 0 }
-            Chip("Feed", screen == 1) { screen = 1 }
-        }
-        if (screen == 0) PlayerScreen() else FeedScreen()
-    }
-}
+    var tab by rememberSaveable { mutableStateOf(Tab.Video) }
+    var isPlayerOpen by rememberSaveable { mutableStateOf(false) }
+    var hasPlayedMusic by rememberSaveable { mutableStateOf(false) }
+    val screens = rememberSaveableStateHolder()
+    // How far the player is below the screen: 0 is open and 1 is closed.
+    val sheet = remember { Animatable(if (isPlayerOpen) 0f else 1f) }
+    val isCovered by remember { derivedStateOf { sheet.value == 0f } }
 
-/** One player with a playlist and every feature. */
-@Composable
-private fun PlayerScreen() {
-    var playInBackground by rememberSaveable { mutableStateOf(false) }
-    var resizeMode by rememberSaveable { mutableStateOf(ResizeMode.Fit) }
-
-    val player = rememberKinelarkPlayer(PlayerConfig(playInBackground = playInBackground)) {
-        setPlaylist(demoVideos.map { it.source })
+    // Lives above the tabs, so the music goes on while the user looks around.
+    val music = rememberKinelarkPlayer(PlayerConfig(contentType = ContentType.Music, playInBackground = true)) {
+        setPlaylist(songs)
     }
-    val state by player.state.collectAsState()
-    val view = rememberVideoViewState(autoPictureInPicture = !playInBackground)
+    val isMusicOn by music.collectAsState { it.playWhenReady }
+    if (isMusicOn) hasPlayedMusic = true
 
-    KinelarkVideo(
-        player = player,
-        modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
-        state = view,
-        resizeMode = resizeMode,
-        controls = {
-            // Showing the customizable seek bar: ad markers, chapters, a diamond handle and seek buttons.
-            KinelarkControls(
-                player = player,
-                state = view,
-                options = ControlOptions(
-                    showSeekButtons = true,
-                    scrubber = ScrubberShape.Diamond,
-                    markers = listOf(TimebarMarker(30_000), TimebarMarker(120_000)),
-                    chapterBreaks = listOf(60_000, 180_000),
-                ),
-            )
-        },
-    )
-    Row(Modifier.padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Chip(resizeMode.name, isSelected = false) {
-            resizeMode = ResizeMode.entries[(resizeMode.ordinal + 1) % ResizeMode.entries.size]
-        }
-        Chip("Repeat ${state.repeatMode.name.lowercase()}", state.repeatMode != RepeatMode.Off) {
-            player.setRepeatMode(RepeatMode.entries[(state.repeatMode.ordinal + 1) % RepeatMode.entries.size])
-        }
-        Chip("Background", playInBackground) { playInBackground = !playInBackground }
-    }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
-        itemsIndexed(demoVideos) { index, video ->
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .clickable {
-                        player.skipTo(index)
-                        player.play()
+    Box(Modifier.fillMaxSize().background(Ink)) {
+        // A screen reader must not find what lies behind the open player.
+        Column(if (isPlayerOpen) Modifier.clearAndSetSemantics { } else Modifier) {
+            Box(Modifier.weight(1f)) {
+                screens.SaveableStateProvider(tab) {
+                    when (tab) {
+                        Tab.Video -> VideoScreen(music)
+                        Tab.Audio -> AudioScreen(music, isCovered = { isCovered })
+                        Tab.Feed -> FeedScreen()
+                        Tab.Styles -> StylesScreen(music)
                     }
-                    .padding(horizontal = 16.dp, vertical = 11.dp),
-            ) {
-                val isCurrent = index == state.currentIndex
-                Label(video.source.metadata.title.orEmpty(), if (isCurrent) Accent else Paper, 16.sp, FontWeight.Medium)
-                Label(if (isCurrent) "${video.note} · ${state.status}" else video.note, Muted, 13.sp)
-            }
-        }
-    }
-}
-
-/** Many players in a list. Each one is released when it scrolls away. */
-@Composable
-private fun FeedScreen() {
-    val videos = listOf(SINTEL, BUNNY, BIPBOP)
-    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-        items(30) { index ->
-            Column {
-                val player = rememberKinelarkPlayer(PlayerConfig(mixWithOthers = true, cache = CacheConfig())) {
-                    setSource(VideoSource(videos[index % videos.size], startPositionMs = 5_000))
-                    setMuted(true)
-                    setRepeatMode(RepeatMode.One)
-                    play()
                 }
-                KinelarkVideo(player, Modifier.fillMaxWidth().aspectRatio(16f / 9f))
-                Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { Label("Post ${index + 1}", Paper, 15.sp) }
             }
+            Column(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))) {
+                if (tab == Tab.Audio || (hasPlayedMusic && tab != Tab.Styles)) {
+                    KinelarkMiniPlayer(music, Modifier.padding(horizontal = 8.dp), onClick = { isPlayerOpen = true })
+                }
+                Tabs(tab, onSelect = { tab = it })
+            }
+        }
+        Sheet(isPlayerOpen, sheet, onClose = { isPlayerOpen = false }) {
+            KinelarkAudio(
+                player = music,
+                modifier = Modifier.fillMaxSize(),
+                contentModifier = Modifier.safeDrawingPadding(),
+                header = {
+                    Box(
+                        Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button) { isPlayerOpen = false },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Glyph(SampleIcons.Down, Paper, label = "Close")
+                    }
+                    Label("Goldberg Variations", Paper, 14.sp, FontWeight.SemiBold, Modifier.weight(1f).padding(horizontal = 4.dp))
+                },
+            )
         }
     }
 }
 
+/** Only one of them may be heard. The one that started last wins. When both are on at the start, it is [second]. */
 @Composable
-private fun Chip(text: String, isSelected: Boolean, onClick: () -> Unit) {
+internal fun OneAtATime(first: KinelarkPlayer, second: KinelarkPlayer) {
+    val isFirstOn by first.collectAsState { it.playWhenReady }
+    val isSecondOn by second.collectAsState { it.playWhenReady }
+    LaunchedEffect(isSecondOn) { if (isSecondOn) first.pause() }
+    // The line above may have paused it a moment ago, so this asks the player itself.
+    LaunchedEffect(isFirstOn) { if (first.state.value.playWhenReady) second.pause() }
+}
+
+@Composable
+private fun Tabs(current: Tab, onSelect: (Tab) -> Unit) = Row(Modifier.fillMaxWidth()) {
+    for (tab in Tab.entries) {
+        val isSelected = tab == current
+        val color = if (isSelected) Accent else Muted
+        Column(
+            Modifier
+                .weight(1f)
+                .heightIn(min = 60.dp)
+                .selectable(isSelected, role = Role.Tab) { onSelect(tab) }
+                .padding(vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Glyph(tab.icon, color)
+            Spacer(Modifier.size(4.dp))
+            Label(tab.label, color, 12.sp, FontWeight.Medium)
+        }
+    }
+}
+
+/** Slides up over everything. Pulling it down or going back closes it. */
+@Composable
+private fun Sheet(
+    isOpen: Boolean,
+    offset: Animatable<Float, AnimationVector1D>,
+    onClose: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    var height by remember { mutableFloatStateOf(1f) }
+    val scope = rememberCoroutineScope()
+    val isVisible by remember { derivedStateOf { offset.value < 1f } }
+
+    LaunchedEffect(isOpen) { offset.animateTo(if (isOpen) 0f else 1f, tween(300, easing = FastOutSlowInEasing)) }
+    if (!isVisible && !isOpen) return
+    if (isOpen) OnBack(onClose)
+
+    val drag = rememberDraggableState { delta ->
+        scope.launch { offset.snapTo((offset.value + delta / height).coerceIn(0f, 1f)) }
+    }
     Box(
         Modifier
-            .heightIn(min = 40.dp)
-            .clip(RoundedCornerShape(20.dp))
-            .background(if (isSelected) Accent else Raised)
-            .selectable(isSelected, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 16.dp),
-        contentAlignment = Alignment.Center,
+            .fillMaxSize()
+            .onSizeChanged { height = it.height.coerceAtLeast(1).toFloat() }
+            .graphicsLayer { translationY = offset.value * size.height }
+            .draggable(drag, Orientation.Vertical, onDragStopped = { velocity ->
+                if (offset.value > 0.25f || velocity > 1_500f) onClose() else offset.animateTo(0f, tween(200))
+            }),
     ) {
-        Label(text, if (isSelected) Ink else Paper, 14.sp, FontWeight.Medium)
+        content()
     }
 }
 
+/** Runs [action] for the back button or gesture of Android. */
 @Composable
-private fun Label(text: String, color: Color, size: TextUnit, weight: FontWeight = FontWeight.Normal) =
-    BasicText(text, style = TextStyle(color = color, fontSize = size, fontWeight = weight))
+internal expect fun OnBack(action: () -> Unit)

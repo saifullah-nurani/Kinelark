@@ -1,0 +1,13 @@
+language = Objective-C
+---
+#import <Foundation/Foundation.h>
+
+// Kotlin sees NSObject's observeValueForKeyPath as an extension, which cannot be overridden.
+// Declaring it in a protocol makes it overridable from Kotlin.
+@protocol KinelarkKeyValueObserving
+@required
+- (void)observeValueForKeyPath:(nullable NSString *)keyPath
+                      ofObject:(nullable id)object
+                        change:(nullable NSDictionary<NSString *, id> *)change
+                       context:(nullable void *)context;
+@end

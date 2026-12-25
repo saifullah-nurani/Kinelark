@@ -1,0 +1,39 @@
+language = Objective-C
+---
+#import <UIKit/UIKit.h>
+
+// Kotlin sees these UIViewController methods as extensions, which it cannot override.
+// Through a protocol it can.
+@protocol KinelarkRotatingScreen
+- (UIInterfaceOrientationMask)supportedInterfaceOrientations;
+- (BOOL)prefersHomeIndicatorAutoHidden;
+@end
+
+// In Objective-C because Kotlin links classes strongly: an app using UIWindowSceneGeometryPreferencesIOS
+// would not start on iOS 15. Before iOS 16 the system turns the screen back by itself.
+static void kinelarkTurnScreen(UIWindowScene *scene, UIInterfaceOrientationMask orientation) {
+    Class preferences = NSClassFromString(@"UIWindowSceneGeometryPreferencesIOS");
+    if (preferences == nil) return;
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunguarded-availability"
+#pragma clang diagnostic ignored "-Wunguarded-availability-new"
+    [scene requestGeometryUpdateWithPreferences:[[preferences alloc] initWithInterfaceOrientations:orientation]
+                                   errorHandler:nil];
+#pragma clang diagnostic pop
+}
+
+// The space beside the window buttons, which iPadOS 26 puts into a corner of the app. Also looked up by name.
+static UIEdgeInsets kinelarkTopBarInsets(UIView *view) {
+#if __IPHONE_OS_VERSION_MAX_ALLOWED >= 260000
+    Class region = NSClassFromString(@"UIViewLayoutRegion");
+    if (region != nil) {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunguarded-availability"
+#pragma clang diagnostic ignored "-Wunguarded-availability-new"
+        return [view edgeInsetsForLayoutRegion:
+            [region safeAreaLayoutRegionWithCornerAdaptation:UIViewLayoutRegionAdaptivityAxisHorizontal]];
+#pragma clang diagnostic pop
+    }
+#endif
+    return view.safeAreaInsets;
+}

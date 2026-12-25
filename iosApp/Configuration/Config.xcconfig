@@ -1,0 +1,8 @@
+// Put your team here to run on a real device.
+TEAM_ID=
+
+PRODUCT_NAME=KinelarkSample
+PRODUCT_BUNDLE_IDENTIFIER=io.github.saifullah.nurani.kinelark.sample$(TEAM_ID)
+
+CURRENT_PROJECT_VERSION=1
+MARKETING_VERSION=1.0
